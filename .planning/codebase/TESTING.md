@@ -1,9 +1,15 @@
+---
+last_mapped_commit: c4975358d2d0045ab0a1270cb4fc72ca3c5ce307
+last_mapped_at: 2026-10-13
+---
 # Testing: Verification, Profiling & Benchmarking Practices
 
 **Analysis Date:** 2026-10-13
 
 ## 1. Testing Framework & Strategy
+
 The project relies on three complementary validation tiers:
+
 1. **Algorithmic Correctness (Ground Truth Verification)**
 2. **Visual Consistency (Qualitative Inspection)**
 3. **Multi-Resolution Benchmarking & Profiling (Quantitative Analysis)**
@@ -11,6 +17,7 @@ The project relies on three complementary validation tiers:
 ---
 
 ## 2. Correctness Testing: Synthetic Pair & Homography Error
+
 - **Synthetic Ground Truth Test**:
   - Apply a known synthetic projective matrix $H_{gt}$ to an image to generate a warped counterpart with exact ground-truth correspondences.
   - Run the pipeline to estimate $H_{est}$.
@@ -23,6 +30,7 @@ The project relies on three complementary validation tiers:
 ---
 
 ## 3. Qualitative Verification: Output Panorama Inspection
+
 - For every registered site (minimum 3 sites + 1 challenging pair):
   - Produce rendered composite panoramas at all target resolutions.
   - Check for visual alignment defects, ghosting, double edges, severe perspective distortion, and blending seams.
@@ -31,6 +39,7 @@ The project relies on three complementary validation tiers:
 ---
 
 ## 4. Multi-Resolution Performance Benchmarking
+
 - **Test Matrix**:
   | Scale | Resolution | Width × Height | Total Pixels | Purpose |
   |---|---|---|---|---|
@@ -52,6 +61,7 @@ The project relies on three complementary validation tiers:
 ---
 
 ## 5. Profiling & Amdahl's Law Analysis
+
 - **Amdahl's Law Formula**:
   $$\text{Speedup}_{\max} = \frac{1}{(1 - p) + \frac{p}{S}} \le \frac{1}{1 - p}$$
   where $p$ is the execution time fraction of stages targeted for GPU acceleration, and $S$ is the theoretical speedup of those parallelized stages.

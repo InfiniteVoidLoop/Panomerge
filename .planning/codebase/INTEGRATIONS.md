@@ -1,13 +1,19 @@
+---
+last_mapped_commit: c4975358d2d0045ab0a1270cb4fc72ca3c5ce307
+last_mapped_at: 2026-10-13
+---
 # Integrations: External Services, Hardware & Data Sources
 
 **Analysis Date:** 2026-10-13
 
 ## Overview
+
 As a high-performance image processing and parallel computing project, external integrations focus primarily on hardware accelerators, execution runtime environments, cloud platforms, and dataset storage.
 
 ---
 
 ## 1. Hardware & Driver Interfaces
+
 - **NVIDIA GPU Driver & CUDA Driver API**:
   - Driver Version: 615.71.09
   - CUDA UMD Version: 13.4
@@ -19,6 +25,7 @@ As a high-performance image processing and parallel computing project, external 
 ---
 
 ## 2. Platform & Cloud Environments
+
 - **Google Colab Environment**:
   - The project mandates submission of `GroupXX_Midterm.ipynb` designed to run self-contained on Google Colab.
   - Integration includes Google Drive mounting (`google.colab.drive`) or direct HTTP/curl downloads for downloading raw datasets and assets.
@@ -27,6 +34,7 @@ As a high-performance image processing and parallel computing project, external 
 ---
 
 ## 3. Dataset Integrations
+
 - **Cloud Storage (Google Drive / Public Links)**:
   - Links embedded in `GroupXX_Midterm.ipynb` to download the team's custom photographic dataset.
   - Image sets organized under standard structure:
@@ -39,6 +47,7 @@ As a high-performance image processing and parallel computing project, external 
 ---
 
 ## 4. File Format & Media I/O
+
 - **Image Input/Output**:
   - Formats: PNG, JPEG, Netpbm formats (PNM / PPM / PGM).
   - Interfaced via header-only libraries (`stb_image.h` / `stb_image_write.h`).

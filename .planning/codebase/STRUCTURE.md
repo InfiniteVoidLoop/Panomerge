@@ -1,8 +1,13 @@
+---
+last_mapped_commit: c4975358d2d0045ab0a1270cb4fc72ca3c5ce307
+last_mapped_at: 2026-10-13
+---
 # Structure: Directory & Module Layout
 
 **Analysis Date:** 2026-10-13
 
 ## Current Workspace Layout
+
 The repository currently contains the root course specification documents, with the implementation scaffold preparing to emerge:
 
 ```
@@ -42,6 +47,7 @@ parallel_programming/midterm/
 ## Target Source Code Organization (`src/`)
 
 ### 1. `common.h`
+
 - Definition of core data structures:
   - `Image`: Width, height, channels, raw buffer pointers (`data`).
   - `Keypoint`: Coordinates $(x, y)$, scale, orientation, response value.
@@ -50,12 +56,14 @@ parallel_programming/midterm/
   - Timer and profiling helper utilities.
 
 ### 2. `cuda_utils.cuh`
+
 - Macros:
   - `CHECK_CUDA(call)`: Error checking macro for CUDA API functions with line number and file reporting.
   - `CHECK_LAST_CUDA_ERROR()`: Kernel launch error trapping.
 - Device helper inline functions for coordinate conversions, math operations, and warp reductions.
 
 ### 3. `versions.h`
+
 - Abstract interface for panorama pipeline execution:
   ```cpp
   struct PanoramaResult {
@@ -70,10 +78,12 @@ parallel_programming/midterm/
   ```
 
 ### 4. `v0_sequential.cpp`
+
 - Sequential, single-threaded C++ implementation of all six pipeline stages.
 - No OpenMP `#pragma omp`, no `std::thread`, and no explicit SIMD vectorization to maintain a strict fair baseline.
 
 ### 5. `main.cu`
+
 - Command-line parsing: handles `--version <v0|v1|...>`, `--inputA <path>`, `--inputB <path>`, `--output <path>`, `--runs <count>`, `--json <path>`.
 - Executes warm-up runs, collects timing benchmarks across multiple iterations, and outputs structured results.
 

@@ -1,8 +1,13 @@
+---
+last_mapped_commit: c4975358d2d0045ab0a1270cb4fc72ca3c5ce307
+last_mapped_at: 2026-10-13
+---
 # Conventions: Code Style, Patterns & Practices
 
 **Analysis Date:** 2026-10-13
 
 ## 1. Coding Standards & Naming Conventions
+
 - **Language Standards**: C++17 or C++20 for host code; standard CUDA C++ for device kernels.
 - **Naming Conventions**:
   - Types & Structs: `PascalCase` (e.g., `Keypoint`, `PipelineParams`, `PanoramaResult`).
@@ -15,6 +20,7 @@
 ---
 
 ## 2. File Header Comments & Authorship
+
 - As strictly required by course policy:
   ```cpp
   /**
@@ -28,6 +34,7 @@
 ---
 
 ## 3. CUDA Memory & Resource Management Rules
+
 - **Error Trapping**: Every CUDA API call MUST be wrapped in `CHECK_CUDA(...)`.
 - **Kernel Checks**: Check kernel launch errors with `CHECK_LAST_CUDA_ERROR()` and synchronize if in debug mode.
 - **Resource Ownership (RAII)**:
@@ -40,6 +47,7 @@
 ---
 
 ## 4. Fair Baseline Rules for Sequential Version (V0)
+
 - Single-threaded execution only.
 - Strict prohibition of `#pragma omp parallel`, `std::thread`, `tbb`, or pthread constructs in `V0`.
 - No hand-written vector intrinsics (`__m128`, `__m256`, AVX2) in `V0`.
@@ -48,6 +56,7 @@
 ---
 
 ## 5. Timing & Profiling Conventions
+
 - Use monotonic wall-clock timing (`std::chrono::high_resolution_clock`) on CPU.
 - Use `cudaEvent_t` (`cudaEventRecord`, `cudaEventSynchronize`, `cudaEventElapsedTime`) for GPU kernel benchmarks to eliminate CPU launch overhead.
 - Always perform at least 1 warm-up run before collecting benchmark metrics.
