@@ -7,6 +7,8 @@
 
 #include "fast_9.h"
 
+#include <cmath>
+
 #include "common.h"
 
 // NOTE: Clockwise order offsets {dx (row), dy (col)}
@@ -107,3 +109,20 @@ bool isLocalMax(const float* score_map, int width, int height, int x, int y, int
     return true;
 }
 
+float computeOrientation(const Image& gray_img, int x, int y, int patch_size) {
+    int radius = patch_size / 2;
+    float m10 = 0.0f;
+    float m01 = 0.0f;
+    for (int dx = -radius; dx <= radius; ++dx) {
+        for (int dy = -radius; dy <= radius; ++dy) {
+            int nx = x + dx;
+            int ny = y + dy;
+            if (nx >= 0 && nx < gray_img.height && ny >= 0 && ny < gray_img.width) {
+                int pixel_val = gray_img.data[nx * gray_img.width + ny];
+                m10 += dx * pixel_val;
+                m01 += dy * pixel_val;
+            }
+        }
+    }
+    return std::atan2(m01, m10);
+}
