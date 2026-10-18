@@ -76,8 +76,7 @@ struct Homography {
 
 // NOTE: Configuration parameters for the entire pipeline
 struct ConfigParams {
-    int blur_radius{2};
-    float blur_sigma{1.0f};
+    int filter_width{9};
     int fast_threshold{20};
     int nms_window{3};
     int max_keypoints{2000};
