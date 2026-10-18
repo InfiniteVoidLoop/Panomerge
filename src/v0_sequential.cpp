@@ -12,6 +12,7 @@
 #include "common.h"
 #include "convolution.h"
 #include "cuda_utils.cuh"
+#include "fast_9.h"
 #include "versions.h"
 
 using namespace std;
@@ -32,6 +33,7 @@ Image preprocessing(const Image& rgb_img, const ConfigParams& params) {
         gray_img.data[i] = static_cast<uint8_t>(0.299f * r + 0.587f * g + 0.114f * b);
     }
 
+    // NOTE: Create blur kernel
     float* blur_kernel = new float[params.filter_width * params.filter_width];
 
     for (int i = 0; i < params.filter_width; i++) {
@@ -41,6 +43,7 @@ Image preprocessing(const Image& rgb_img, const ConfigParams& params) {
         }
     }
 
+    // NOTE: Convolve gray-scale image with blur kernel
     for (int pixel_y = 0; pixel_y < gray_img.height; ++pixel_y) {
         for (int pixel_x = 0; pixel_x < gray_img.width; ++pixel_x) {
             gray_blurred.data[pixel_y * gray_img.width + pixel_x] =
@@ -51,5 +54,47 @@ Image preprocessing(const Image& rgb_img, const ConfigParams& params) {
     delete[] blur_kernel;
 
     return gray_blurred;
+}
+
+// ============================================================================
+// KEYPOINT DETECTION (FAST-9 + NMS + Top-K + Orientation)
+// ============================================================================
+vector<Keypoint> keypointDetection(const Image& gray_img, const ConfigParams& params) {
+    vector<Keypoint> keypoints;
+    vector<float> score_map(gray_img.width * gray_img.height, 0.0f);
+
+    // NOTE: Compute FAST-9 corner score for each pixel
+    for (int i = 0; i < gray_img.height; ++i) {
+        for (int j = 0; j < gray_img.width; ++j) {
+            if (isCorner(gray_img, i, j, params.fast_threshold)) {
+                score_map[i * gray_img.width + j] = cornerScore(gray_img, i, j);
+            }
+        }
+    }
+
+    // NOTE: Non-Maximum Suppression (NMS) to keep only local maxima
+    for (int i = 0; i < gray_img.height; ++i) {
+        for (int j = 0; j < gray_img.width; ++j) {
+            if (isLocalMax(score_map.data(), gray_img.width, gray_img.height, i, j,
+                           params.nms_window)) {
+                keypoints.emplace_back(i, j, score_map[i * gray_img.width + j]);
+            }
+        }
+    }
+
+    // NOTE: Get top-K keypoints
+    sort(keypoints.begin(), keypoints.end(),
+         [](const Keypoint& a, const Keypoint& b) { return a.response > b.response; });
+    if (static_cast<int>(keypoints.size()) > params.max_keypoints) {
+        keypoints.resize(params.max_keypoints);
+    }
+
+    // NOTE: Compute orientation for each keypoint
+    for (int i = 0; i < keypoints.size(); ++i) {
+        keypoints[i].angle =
+            computeOrientation(gray_img, keypoints[i].x, keypoints[i].y, params.patch_size);
+    }
+
+    return keypoints;
 }
 
