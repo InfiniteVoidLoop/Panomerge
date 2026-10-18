@@ -81,3 +81,29 @@ float cornerScore(const Image& gray_img, int x, int y) {
 
     return score;
 }
+
+bool isLocalMax(const float* score_map, int width, int height, int x, int y, int nms_window) {
+    float center_score = score_map[x * width + y];
+    if (center_score <= 0.0f) {
+        return false;
+    }
+
+    int radius = nms_window / 2;
+    for (int dx = -radius; dx <= radius; ++dx) {
+        for (int dy = -radius; dy <= radius; ++dy) {
+            if (dx == 0 && dy == 0) {
+                continue;
+            }
+            int nx = x + dx;
+            int ny = y + dy;
+            if (nx >= 0 && nx < height && ny >= 0 && ny < width) {
+                if (score_map[nx * width + ny] >= center_score) {
+                    return false;
+                }
+            }
+        }
+    }
+
+    return true;
+}
+
