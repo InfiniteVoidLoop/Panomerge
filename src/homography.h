@@ -19,4 +19,6 @@ int countInliers(const Homography& H, const std::vector<Keypoint>& kp_left,
                  const std::vector<Keypoint>& kp_right, const std::vector<Match>& matches,
                  float inlier_thresh);
 
+bool invertHomography(const Homography& H, Homography& H_inv);
+
 #endif  // HOMOGRAPHY_H

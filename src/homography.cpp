@@ -94,3 +94,32 @@ int countInliers(const Homography& H, const vector<Keypoint>& kp_left,
     }
     return inliers;
 }
+
+bool invertHomography(const Homography& H, Homography& H_inv) {
+    const double* m = H.data;
+
+    double c00 =  (m[4] * m[8] - m[5] * m[7]);
+    double c01 = -(m[3] * m[8] - m[5] * m[6]);
+    double c02 =  (m[3] * m[7] - m[4] * m[6]);
+
+    double det = m[0] * c00 + m[1] * c01 + m[2] * c02;
+    if (std::abs(det) < 1e-12) {
+        return false;
+    }
+
+    double inv_det = 1.0 / det;
+
+    H_inv.data[0] = c00 * inv_det;
+    H_inv.data[1] = -(m[1] * m[8] - m[2] * m[7]) * inv_det;
+    H_inv.data[2] =  (m[1] * m[5] - m[2] * m[4]) * inv_det;
+
+    H_inv.data[3] = c01 * inv_det;
+    H_inv.data[4] =  (m[0] * m[8] - m[2] * m[6]) * inv_det;
+    H_inv.data[5] = -(m[0] * m[5] - m[2] * m[3]) * inv_det;
+
+    H_inv.data[6] = c02 * inv_det;
+    H_inv.data[7] = -(m[0] * m[7] - m[1] * m[6]) * inv_det;
+    H_inv.data[8] =  (m[0] * m[4] - m[1] * m[3]) * inv_det;
+
+    return true;
+}
