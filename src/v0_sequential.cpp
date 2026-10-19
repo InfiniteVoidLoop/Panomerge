@@ -5,10 +5,9 @@
 // Description: This is version 0 implementation of CPU based stitching images.
 // ============================================================================
 
-#include <cmath>
-#include <random>
 #include <vector>
 
+#include "brief.h"
 #include "common.h"
 #include "convolution.h"
 #include "cuda_utils.cuh"
@@ -98,3 +97,19 @@ vector<Keypoint> keypointDetection(const Image& gray_img, const ConfigParams& pa
     return keypoints;
 }
 
+// ============================================================================
+// DESCRIPTION (256-bit Rotated BRIEF / ORB)
+// ============================================================================
+
+vector<BinaryDescriptor> keypoint_descriptor(const Image& gray_img,
+                                             const vector<Keypoint>& keypoints,
+                                             const ConfigParams& params) {
+    vector<BinaryDescriptor> descriptors(keypoints.size());
+    vector<BriefPair> patterns = generateBriefPattern(params.patch_size, params.random_seed);
+
+    for (int i = 0; i < keypoints.size(); i++) {
+        descriptors[i] = getDescriptor(i, keypoints, gray_img, patterns);
+    }
+
+    return descriptors;
+}
