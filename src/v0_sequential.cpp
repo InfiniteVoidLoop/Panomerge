@@ -113,3 +113,43 @@ vector<BinaryDescriptor> keypoint_descriptor(const Image& gray_img,
 
     return descriptors;
 }
+
+// ============================================================================
+// MATCHING (Brute-Force Hamming Distance + Lowe's Ratio Test)
+// ============================================================================
+vector<Match> stage4_match(const vector<BinaryDescriptor>& desc_left,
+                           const vector<BinaryDescriptor>& desc_right, const ConfigParams& params) {
+    vector<Match> matches;
+    if (desc_right.size() < 2) {
+        return matches;
+    }
+
+    for (int i = 0; i < desc_left.size(); i++) {
+        int d1 = 257;
+        int d2 = 257;
+        int best_j = -1;
+
+        for (int j = 0; j < desc_right.size(); j++) {
+            int distance = 0;
+            for (int k = 0; k < 8; k++) {
+                distance += __builtin_popcount(desc_left[i].data[k] ^ desc_right[j].data[k]);
+            }
+
+            if (distance < d1) {
+                d2 = d1;
+                d1 = distance;
+                best_j = j;
+            } else if (distance < d2) {
+                d2 = distance;
+            }
+        }
+
+        // NOTE: Lowe's Ratio Test (best candidate is lot more better than second best)
+        if (best_j != -1 && d1 < params.ratio_thresh * d2) {
+            matches.push_back({i, best_j, d1});
+        }
+    }
+
+    return matches;
+}
+
