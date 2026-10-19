@@ -101,9 +101,9 @@ vector<Keypoint> keypointDetection(const Image& gray_img, const ConfigParams& pa
 // DESCRIPTION (256-bit Rotated BRIEF / ORB)
 // ============================================================================
 
-vector<BinaryDescriptor> keypoint_descriptor(const Image& gray_img,
-                                             const vector<Keypoint>& keypoints,
-                                             const ConfigParams& params) {
+vector<BinaryDescriptor> keypointDescriptor(const Image& gray_img,
+                                            const vector<Keypoint>& keypoints,
+                                            const ConfigParams& params) {
     vector<BinaryDescriptor> descriptors(keypoints.size());
     vector<BriefPair> patterns = generateBriefPattern(params.patch_size, params.random_seed);
 
@@ -117,8 +117,9 @@ vector<BinaryDescriptor> keypoint_descriptor(const Image& gray_img,
 // ============================================================================
 // MATCHING (Brute-Force Hamming Distance + Lowe's Ratio Test)
 // ============================================================================
-vector<Match> stage4_match(const vector<BinaryDescriptor>& desc_left,
-                           const vector<BinaryDescriptor>& desc_right, const ConfigParams& params) {
+vector<Match> keypointMatching(const vector<BinaryDescriptor>& desc_left,
+                               const vector<BinaryDescriptor>& desc_right,
+                               const ConfigParams& params) {
     vector<Match> matches;
     if (desc_right.size() < 2) {
         return matches;
