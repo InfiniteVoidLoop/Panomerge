@@ -37,7 +37,7 @@ BinaryDescriptor getDescriptor(int id, const vector<Keypoint>& keypoints, const 
     int ky = static_cast<int>(keypoint.y);
 
     float cos_a = cos(keypoint.angle);
-    float sin_a = cos(keypoint.angle);
+    float sin_a = sin(keypoint.angle);
 
     for (int i = 0; i < 256; i++) {
         int dx1 = patterns[i].dx1;
