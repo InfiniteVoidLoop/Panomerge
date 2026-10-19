@@ -1,0 +1,22 @@
+CompileFlags:
+  Remove:
+    - -I/usr/include/c++/16*
+    - -L*
+    - -l*
+  Add:
+    - -resource-dir=/usr/lib/clang/22
+    - -Isrc
+
+---
+If:
+  PathMatch: .*\.(cpp|c|h)$
+CompileFlags:
+  Remove:
+    - -x
+    - cuda
+    - --cuda-gpu-arch=*
+  Add:
+    - -x
+    - c++
+    - -I/opt/cuda/include
+    - -std=c++17
