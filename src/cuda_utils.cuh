@@ -10,6 +10,7 @@
 
 #include <cuda_runtime.h>
 
+#include <cstdio>
 #include <cstdlib>
 
 #define CHECK_CUDA(call)                                                      \
@@ -21,6 +22,18 @@
             exit(EXIT_FAILURE);                                               \
         }                                                                     \
     } while (0)
+
+inline void printGpuInfo() {
+    int device_count = 0;
+    cudaError_t err = cudaGetDeviceCount(&device_count);
+    if (err != cudaSuccess || device_count == 0) {
+        printf("GPU Device: None (or CUDA driver not initialized)\n");
+        return;
+    }
+    cudaDeviceProp prop;
+    CHECK_CUDA(cudaGetDeviceProperties(&prop, 0));
+    printf("GPU Device: %s (Compute Capability %d.%d)\n", prop.name, prop.major, prop.minor);
+}
 
 struct GpuTimer {
     cudaEvent_t start;
