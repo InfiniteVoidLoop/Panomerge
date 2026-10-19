@@ -154,3 +154,41 @@ vector<Match> keypointMatching(const vector<BinaryDescriptor>& desc_left,
     return matches;
 }
 
+// ============================================================================
+// HOMOGRAPHY ESTIMATION (RANSAC + 4-Point DLT)
+// ============================================================================
+Homography stage5_estimate_homography(const vector<Keypoint>& kp_left,
+                                      const vector<Keypoint>& kp_right,
+                                      const vector<Match>& matches, const ConfigParams& params) {
+    Homography best_H;
+    if (matches.size() < 4) {
+        return best_H;
+    }
+
+    mt19937 rng(params.random_seed);
+    uniform_int_distribution<int> dist(0, static_cast<int>(matches.size()) - 1);
+    int max_inliers = 0;
+
+    for (int iter = 0; iter < params.ransac_iterations; ++iter) {
+        Keypoint sample_left[4], sample_right[4];
+        for (int k = 0; k < 4; ++k) {
+            int idx = dist(rng);
+            sample_left[k] = kp_left[matches[idx].idx_a];
+            sample_right[k] = kp_right[matches[idx].idx_b];
+        }
+
+        Homography H_cand;
+        if (!solveHomography4Points(sample_left, sample_right, H_cand)) {
+            continue;
+        }
+
+        int inliers = countInliers(H_cand, kp_left, kp_right, matches, params.ransac_inlier_thresh);
+        if (inliers > max_inliers) {
+            max_inliers = inliers;
+            best_H = H_cand;
+        }
+    }
+
+    return best_H;
+}
+
