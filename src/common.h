@@ -57,9 +57,16 @@ struct Keypoint {
         : x(x_), y(y_), response(response_), angle(angle_) {}
 };
 
+// NOTE: Sampling point-pair offsets for BRIEF descriptor
+struct BriefPair {
+    int dx1{0}, dy1{0};
+    int dx2{0}, dy2{0};
+};
+
 // NOTE: Keypoint descriptor
 struct BinaryDescriptor {
     uint32_t data[8]{0};
+    BinaryDescriptor() = default;
 };
 
 // NOTE: Keypoint pair structure
