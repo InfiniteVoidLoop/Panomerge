@@ -83,7 +83,7 @@ struct Homography {
 
 // NOTE: Configuration parameters for the entire pipeline
 struct ConfigParams {
-    int filter_width{9};
+    int filter_width{5};
     int fast_threshold{20};
     int nms_window{3};
     int max_keypoints{2000};
@@ -94,7 +94,7 @@ struct ConfigParams {
     uint32_t random_seed{42};
 };
 
-// NOTE: Time measurement for each stage
+// NOTE: Time measurement and pipeline diagnostics for each stage
 struct TimeProcessing {
     double preprocess_ms{0.0};
     double keypoints_ms{0.0};
@@ -103,6 +103,11 @@ struct TimeProcessing {
     double homography_ms{0.0};
     double warping_ms{0.0};
     double transfer_ms{0.0};
+
+    int num_kp_left{0};
+    int num_kp_right{0};
+    int num_matches{0};
+    int num_inliers{0};
 
     double total_ms() const {
         return preprocess_ms + keypoints_ms + descriptors_ms + matching_ms + homography_ms +

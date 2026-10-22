@@ -161,8 +161,10 @@ vector<Match> keypointMatching(const vector<BinaryDescriptor>& desc_left,
 // ============================================================================
 // NOTE: Homography * Right = Left
 Homography estimateHomography(const vector<Keypoint>& kp_left, const vector<Keypoint>& kp_right,
-                              const vector<Match>& matches, const ConfigParams& params) {
+                              const vector<Match>& matches, const ConfigParams& params,
+                              int& out_inliers) {
     Homography best_H;
+    out_inliers = 0;
     if (matches.size() < 4) {
         return best_H;
     }
@@ -191,6 +193,7 @@ Homography estimateHomography(const vector<Keypoint>& kp_left, const vector<Keyp
         }
     }
 
+    out_inliers = max_inliers;
     return best_H;
 }
 
@@ -316,7 +319,7 @@ Image warpAndBlend(const Image& left, const Image& right, const Homography& H) {
 // ============================================================================
 Image run_v0_sequential(const Image& left, const Image& right, const ConfigParams& params,
                         Homography& out_H, TimeProcessing& timing) {
-    GpuTimer timer;
+    CpuTimer timer;
 
     // Stage 1: Preprocessing
     timer.Start();
@@ -331,6 +334,8 @@ Image run_v0_sequential(const Image& left, const Image& right, const ConfigParam
     vector<Keypoint> kp_right = keypointDetection(gray_right, params);
     timer.Stop();
     timing.keypoints_ms = timer.Elapsed();
+    timing.num_kp_left = static_cast<int>(kp_left.size());
+    timing.num_kp_right = static_cast<int>(kp_right.size());
 
     // Stage 3: Feature Description
     timer.Start();
@@ -344,10 +349,11 @@ Image run_v0_sequential(const Image& left, const Image& right, const ConfigParam
     vector<Match> matches = keypointMatching(desc_left, desc_right, params);
     timer.Stop();
     timing.matching_ms = timer.Elapsed();
+    timing.num_matches = static_cast<int>(matches.size());
 
     // Stage 5: Homography Estimation (RANSAC)
     timer.Start();
-    out_H = estimateHomography(kp_left, kp_right, matches, params);
+    out_H = estimateHomography(kp_left, kp_right, matches, params, timing.num_inliers);
     timer.Stop();
     timing.homography_ms = timer.Elapsed();
 

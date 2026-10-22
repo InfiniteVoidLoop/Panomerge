@@ -10,8 +10,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <iostream>
-#include <vector>
 
 #include "common.h"
 #include "cuda_utils.cuh"
@@ -150,7 +148,16 @@ int main(int argc, char** argv) {
         min_time.warping_ms = min(min_time.warping_ms, t.warping_ms);
         min_time.transfer_ms = min(min_time.transfer_ms, t.transfer_ms);
         min_total_ms = min(min_total_ms, t.total_ms());
+
+        avg_time.num_kp_left = t.num_kp_left;
+        avg_time.num_kp_right = t.num_kp_right;
+        avg_time.num_matches = t.num_matches;
+        avg_time.num_inliers = t.num_inliers;
     }
+
+    printf("Keypoints  : Left = %d, Right = %d\n", avg_time.num_kp_left, avg_time.num_kp_right);
+    printf("Matching   : %d candidate matches, %d RANSAC inliers\n", avg_time.num_matches,
+           avg_time.num_inliers);
 
     double total_avg = avg_time.total_ms();
     auto pct = [&](double ms) { return (total_avg > 0.0) ? (ms / total_avg * 100.0) : 0.0; };
