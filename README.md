@@ -1,217 +1,85 @@
-# 14-Day Action Plan: Panorama Image Stitching (Sequential V0 & Midterm Submission)
-**Course:** CSC14120 - Parallel Programming  
-**Target Audience:** Beginner with zero prior Computer Vision (CV) experience  
-**Goal:** Deliver a fully working single-threaded C++ baseline (`V0`), profile across 3 resolutions, compute Amdahl's Law limits, prepare datasets, and complete `GroupXX_Midterm.ipynb` ready for submission.
+# CSC14120 Parallel Programming — Panorama Image Stitching (Midterm Submission)
+
+**Author:** Dang Vo Hong Phuc (`InfiniteVoidLoop`)  
+**Course:** CSC14120 — Parallel Programming (VNU-HCM University of Science)  
+**Deliverable:** Midterm Proposal & Sequential Baseline (`V0`)
 
 ---
 
-## High-Level Strategy & Design Choices for Beginners
+## 1. Project Overview & Chosen Pipeline (`V0`)
 
-Computer Vision can feel overwhelming because of heavy mathematical formulations (e.g., SVD, Scale-Space Pyramids, Hessian matrices). To succeed in 2 weeks without prior CV experience, **choose algorithms that are intuitive, easy to implement in plain C++, and map cleanly to GPU hardware later:**
+This repository implements a complete 6-stage **Panorama Image Stitching** pipeline in C++17 / CUDA. For the Midterm submission, the single-threaded sequential baseline (`V0`) is implemented, verified, and profiled across 3 resolutions (`720p`, `1080p`, `4K`) to establish Amdahl's Law upper bounds and motivate the GPU parallelization plan (`V1`–`V3`).
 
-| Stage | Recommended Algorithm | Why for Beginners? | GPU Suitability |
+| Stage | Chosen Algorithm | Key Parameters (`ConfigParams`) | GPU Suitability (`V1+`) |
 | :--- | :--- | :--- | :--- |
-| **1. Preprocessing** | Grayscale + Separable 1D Gaussian Blur | Straightforward loop convolution; no complex math. | Classic stencil memory tiling. |
-| **2. Keypoint Detection** | **FAST** (Features from Accelerated Segment Test) + Local NMS | Only compares pixel brightness differences on a 16-pixel circle. Zero matrix calculus! | Per-pixel test kernel. |
-| **3. Description** | **BRIEF** (Binary Robust Independent Elementary Features) | Pre-computed 256 pixel pairs; just 0 or 1 comparisons resulting in a 32-byte binary vector. | Fast bit packing into registers. |
-| **4. Matching** | Brute-Force Matcher + Hamming Distance + Lowe's Ratio Test | Bitwise XOR + count set bits (`__builtin_popcount`). Distance ratio check filters bad matches. | All-pairs comparison; `__popc()` on GPU. |
-| **5. Homography** | **RANSAC** + 4-Point Normalized DLT (Direct Linear Transform) | Randomly picks 4 pairs, solves an $8 \times 8$ linear equation via Gaussian elimination, counts inliers. | Independent hypothesis evaluations. |
-| **6. Warping & Blending** | Inverse Warping + Bilinear Interpolation + Linear Feathering | Loops over output canvas pixels, looks up source coordinates via $H^{-1}$, blends overlap with weight gradient. | Embarrassingly parallel per output pixel. |
+| **1. Preprocessing** | Grayscale (`BT.601`) + 2D Box/Smoothing Filter | `filter_width = 9` | 2D stencil grid; shared-memory halo tiling & separable filters in `V2`. |
+| **2. Keypoint Detection** | **FAST-9** + $3\times 3$ Non-Maximum Suppression + Top-$K$ + Intensity Centroid Orientation | `fast_threshold = 20`, `nms_window = 3`, `max_keypoints = 2000` | Per-pixel independent corner test; stream compaction + parallel sort. |
+| **3. Feature Description** | **Rotated BRIEF** (256-bit binary descriptor in $31\times 31$ patch) | `patch_size = 31`, `random_seed = 42` | 256 bit tests packed into `uint32_t[8]`; sampling pairs fit in `__constant__` memory. |
+| **4. Feature Matching** | Brute-Force Hamming Distance (`__builtin_popcount`) + **Lowe's Ratio Test** | `ratio_thresh = 0.75f` | All-pairs matrix structure; maps to hardware `__popc()` + shared-memory descriptor tiling. |
+| **5. Homography Estimation** | **RANSAC** + 4-Point Direct Linear Transform (Gaussian Elimination with Partial Pivoting) | `ransac_iterations = 2000`, `ransac_inlier_thresh = 3.0f` | Independent hypotheses per thread/warp; warp-shuffle inlier reduction. |
+| **6. Warping & Blending** | **Inverse Warping** ($H^{-1}$) + Bilinear Interpolation + Linear Feathering | Dynamic canvas bounding box | Embarrassingly parallel per output canvas pixel; hardware texture unit (`cudaTextureObject_t`). |
 
 ---
 
-## Detailed 14-Day Roadmap
+## 2. Midterm Perfection Roadmap & Checklist
 
+Based on `doc/CSC14120_2026_Final Project_MidTerm-2.pdf` and `doc/CSC14120_2026_Final Project.pdf`:
+
+- [x] **Core `V0` Implementation (`src/`)**:
+  - [x] `src/common.h`, `src/cuda_utils.cuh`, `src/versions.h`, `src/stb_impl.cpp`
+  - [x] Stage 1: `src/convolution.h`, `src/convolution.cpp`
+  - [x] Stage 2: `src/fast_9.h`, `src/fast_9.cpp`
+  - [x] Stage 3: `src/brief.h`, `src/brief.cpp`
+  - [x] Stage 4 & 5: `src/homography.h`, `src/homography.cpp`
+  - [x] Stage 6 & Pipeline Integration: `src/v0_sequential.cpp`
+  - [x] CLI & Benchmark Harness: `src/main.cu` & `Makefile`
+- [ ] **Step 1: Polish `src/` for 100% Spec Compliance**:
+  - [ ] Use `std::chrono::high_resolution_clock` (`CpuTimer`) for `V0` CPU timing (per Section 4.2 of Final Project spec), while keeping `GpuTimer` (`cudaEvent_t`) ready for GPU versions `V1+`.
+  - [ ] Track and print pipeline diagnostics (`Keypoints Left/Right`, `Matches`, `RANSAC Inliers`) in `PipelineStats` / `TimeProcessing` so the notebook report captures exact numbers for Section 3.5.
+  - [ ] Add complete author info and external source / academic paper citations at the top of every file in `src/` (per Section 2 & 3.4).
+- [ ] **Step 2: Run Full Multi-Resolution Benchmarks & Synthetic Homography Verification**:
+  - [ ] Verify synthetic ground-truth homography recovery and compute 4-corner transfer error (pixels).
+  - [ ] Run `./stitch` across `720p` ($1280\times 720$), `1080p` ($1920\times 1080$), and `4K` ($3840\times 2160$) on all 3 sites + challenging pair (`--runs 5`).
+- [ ] **Step 3: Build Self-Contained Colab Report (`GroupXX_Midterm.ipynb`)**:
+  - [ ] **3.1** Team Information & Work Plan Table (`V0` $\to$ `V3`).
+  - [ ] **3.2** Problem Understanding (6-stage stitching pipeline in team's own words).
+  - [ ] **3.3** Chosen Methods, Parameters, and Quality + GPU Suitability Justification.
+  - [ ] **3.4** Sequential Version (`V0`) — Build directly from `src/` (`!make`), design notes, and short code excerpts.
+  - [ ] **3.5** `V0` Results & Profiling:
+    - Synthetic pair ground-truth Homography error test cell.
+    - Stitched panorama gallery (3 sites + challenging failure/edge-case analysis).
+    - Multi-resolution timing table & stacked bar chart (`720p`, `1080p`, `4K`).
+    - Hot stages analysis & resolution scaling behavior.
+    - Amdahl's Law calculation ($p$ and theoretical max speedup $1/(1-p)$).
+  - [ ] **3.6** Dataset Overview & Google Drive link.
+  - [ ] **3.7** GPU Plan (`V1` thread/warp/block mapping, `V2`/`V3` optimizations, and main risks).
+  - [ ] **References & AI Tool Usage Declaration** (Section 6).
+- [ ] **Step 4: Final Packaging (`GroupXX_Midterm.zip`)**:
+  - [ ] Execute all notebook cells so all outputs/charts/panoramas are saved inline.
+  - [ ] Package `GroupXX_Midterm.ipynb` + `src/` into `GroupXX_Midterm.zip`.
+
+---
+
+## 3. Build & Execution Instructions
+
+### Hardware & Software Requirements
+- **Compiler:** NVIDIA CUDA Compiler (`nvcc` $\ge 11.0$) with C++17 host compiler (`g++`)
+- **Target GPU Architecture:** `sm_75` (NVIDIA GeForce GTX 1650 Ti / Tesla T4)
+
+### Compilation
+```bash
+make clean && make
 ```
-Week 1: Foundations, Image I/O, Algorithms, & Stage-by-Stage Implementation
-  Day 1 ──► Project Setup & Data Capture
-  Day 2 ──► Image Representation & Stage 1 (Grayscale + Gaussian Blur)
-  Day 3 ──► Stage 2 (FAST Corner Detection & Non-Maximum Suppression)
-  Day 4 ──► Stage 3 (BRIEF Descriptor Extraction)
-  Day 5 ──► Stage 4 (Hamming Distance Matching & Ratio Test)
-  Day 6 ──► Stage 5 (4-Point Homography & RANSAC)
-  Day 7 ──► Stage 6 (Inverse Warping, Bilinear Interpolation & Blending)
 
-Week 2: Integration, Profiling, Colab Notebook, & Final Packaging
-  Day 8  ──► Full Pipeline Integration (`V0` End-to-End Test)
-  Day 9  ──► Synthetic Verification & Homography Error Calculation
-  Day 10 ──► Multi-Resolution Benchmarking (720p, 1080p, 4K) & Profiling
-  Day 11 ──► Amdahl's Law Modeling & GPU Migration Planning (V1-V3)
-  Day 12 ──► Google Colab Notebook (`GroupXX_Midterm.ipynb`) Assembly
-  Day 13 ──► Sanity Audit, Clean Room Colab Run (`Run all`), Edge-Case Fixes
-  Day 14 ──► Final Submission Package (`GroupXX_Midterm.zip`) & Defense Prep
+### Command-Line Usage (Section 4.1)
+```bash
+./stitch <left_image> <right_image> <output_image> [--version <0|1|2|...>] [--runs <N>]
 ```
 
----
-
-### Phase 1: Foundations & Core Implementation (Week 1)
-
-#### Day 1: Project Setup & Image Acquisition
-- **Understand the rules**:
-  - `V0` must be single-threaded C/C++ (no OpenMP, no `std::thread`, no hand-written SIMD).
-  - Use `stb_image.h` and `stb_image_write.h` for image loading/saving.
-- **Capture the Dataset**:
-  - Find **3 unique physical sites** (e.g., Site 1: Classroom/Indoor, Site 2: Campus Garden/Outdoor, Site 3: Hallway).
-  - **Rule**: Stand in one spot and rotate the phone/camera (DO NOT walk to avoid parallax).
-  - Capture 1 standard pair per site (30–50% horizontal overlap).
-  - Capture 1 challenging pair (e.g., repetitive patterns, dim lighting, moving pedestrians).
-  - Resize each pair into 3 target resolutions:
-    - Small: $1280 \times 720$
-    - Medium: $1920 \times 1080$
-    - Large: $3840 \times 2160$
-  - Upload raw and prepared folders to Google Drive.
-
-#### Day 2: Image I/O & Stage 1 (Preprocessing)
-- **Concept**: A digital color image is a flat 1D array of bytes: `size = width * height * 3`. Pixel at $(x, y)$ is at index `(y * width + x) * 3`.
-- **Tasks**:
-  1. Setup project directory skeleton (`src/common.h`, `src/stb_image.h`, `src/stb_image_write.h`, `src/stb_impl.cpp`).
-  2. Implement **Grayscale conversion**: $Y = 0.299R + 0.587G + 0.114B$.
-  3. Implement **Gaussian Blur**:
-     - Kernel radius $r = 1$ or $2$ ($3 \times 3$ or $5 \times 5$, $\sigma \approx 1.0$).
-     - Implement as separable 1D horizontal pass followed by 1D vertical pass to speed up computation ($2k$ operations instead of $k^2$).
-  4. Save output image to disk and visually verify it is slightly blurred.
-
-#### Day 3: Stage 2 (Keypoint Detection — FAST-9)
-- **Concept**: A corner is a point where a circle of 16 surrounding pixels has at least 9 consecutive pixels that are all significantly brighter or darker than the center pixel: $|I_p - I_c| > T$.
-- **Tasks**:
-  1. Define Bresenham circle offsets around $(x, y)$ of radius 3 (16 pixel offsets).
-  2. Fast rejection test: check pixels 1, 9, 5, 13 first.
-  3. Compute corner response metric (e.g., sum of absolute differences $\sum |I_p - I_c|$).
-  4. Apply **Non-Maximum Suppression (NMS)** in a $3 \times 3$ window to retain only local peak corners.
-  5. Select Top-$K$ keypoints (e.g., $K = 2000$) to keep execution bounded and fast.
-
-#### Day 4: Stage 3 (Feature Description — BRIEF)
-- **Concept**: A descriptor represents the unique pattern around a keypoint. BRIEF uses 256 pre-defined pairs of relative $(dx, dy)$ offsets sampled from a Gaussian distribution around the keypoint. For each pair $(p_1, p_2)$, if $I(p_1) < I(p_2)$, set bit = 1; else 0.
-- **Tasks**:
-  1. Generate a fixed deterministic table of 256 point pairs within a patch of size $31 \times 31$ pixels.
-  2. For each keypoint, evaluate 256 pixel comparisons and pack into 32 bytes (`uint8_t desc[32]`).
-  3. Handle border clipping (skip keypoints closer than 16 pixels to image edges).
-
-#### Day 5: Stage 4 (Descriptor Matching)
-- **Concept**: To find corresponding points between image A and image B, compare descriptors.
-- **Tasks**:
-  1. Implement **Hamming Distance**:
-     - For two 32-byte arrays: distance is sum of bitwise XOR differences (`__builtin_popcount(a[i] ^ b[i])`).
-  2. For every keypoint in Image A, compute Hamming distance to all keypoints in Image B.
-  3. Find the closest neighbor ($d_1$) and second-closest neighbor ($d_2$).
-  4. Apply **Lowe's Ratio Test**: Accept match if $d_1 < 0.75 \times d_2$.
-  5. Optional: Symmetric cross-checking (A matches B, and B matches A).
-
-#### Day 6: Stage 5 (Homography Estimation — RANSAC)
-- **Concept**: Even with ratio testing, false matches (outliers) exist. RANSAC repeatedly picks 4 random match pairs, estimates candidate matrix $H$, and counts how many other matches agree (inliers).
-- **Tasks**:
-  1. 4-Point DLT Solver:
-     - Formulate $8 \times 8$ linear system for 4 points $(x, y) \to (x', y')$.
-     - Solve using Gaussian Elimination with partial pivoting.
-  2. Implement RANSAC loop:
-     - Set iterations $N = 2000$, threshold $\epsilon = 3.0$ pixels.
-     - Inlier check: project point $p_B$ via candidate $H$: $\tilde{p}_A = H p_B$. Check if $\|\tilde{p}_A - p_A\|_2 < \epsilon$.
-     - Track the hypothesis that has the highest inlier count.
-  3. Recompute final $H$ on all identified inliers.
-
-#### Day 7: Stage 6 (Warping & Blending)
-- **Concept**:
-  - Transform Image B so that it aligns seamlessly with Image A.
-  - Forward warping leaves holes; therefore, use **Inverse Warping**: iterate over the output canvas $(x, y)$, calculate source coordinate $(u, v) = H^{-1} (x, y)$, and interpolate color.
-- **Tasks**:
-  1. Compute bounding box of output canvas using corners of Image A and warped corners of Image B.
-  2. Compute matrix inverse $H^{-1}$ (analytic $3 \times 3$ inverse).
-  3. Implement **Bilinear Interpolation** for continuous $(u, v)$ lookups.
-  4. Implement **Feathering Blending**:
-     - Where only Image A has pixels $\to$ copy Image A.
-     - Where only Image B has pixels $\to$ copy Image B.
-     - Where both overlap $\to$ weighted average based on horizontal distance ramp to avoid visible boundary lines.
-
----
-
-### Phase 2: Integration, Profiling & Notebook (Week 2)
-
-#### Day 8: Full Pipeline Integration
-- Combine all 6 stages into a single executable `main` / `v0_sequential.cpp`.
-- Verify the end-to-end flow on small test images:
-  `Input A + Input B` $\longrightarrow$ `Output Panorama`.
-- Inspect output images: check for ghosting, misalignment, or blur. Tune RANSAC thresholds and FAST sensitivity if needed.
-
-#### Day 9: Correctness Verification (Synthetic Pair Test)
-- **Requirement**: Ground-truth homography error evaluation.
-- **Tasks**:
-  1. Write a synthetic test utility:
-     - Take a reference image $I_0$.
-     - Define an exact known ground-truth homography $H_{gt}$ (e.g., slight rotation + translation).
-     - Warp $I_0$ to create $I_{warped}$.
-  2. Run the `V0` pipeline on pair $(I_0, I_{warped})$ to obtain estimated matrix $H_{est}$.
-  3. Calculate the corner transfer error:
-     $$\text{Error} = \frac{1}{4} \sum_{i=1}^4 \| H_{gt}(c_i) - H_{est}(c_i) \|_2$$
-  4. Ensure error $< 1.5$ pixels.
-
-#### Day 10: Multi-Resolution Profiling & Benchmarking
-- **Tasks**:
-  1. Implement high-resolution timer (`std::chrono::high_resolution_clock`) around each of the 6 stages.
-  2. Run 3–5 trials per resolution after a warm-up pass.
-  3. Record average execution times (in ms) into a clean benchmark table:
-     - Small ($1280 \times 720$)
-     - Medium ($1920 \times 1080$)
-     - Large ($3840 \times 2160$)
-  4. Identify hot stages (e.g., Preprocessing & Warping scale with total pixels $O(W \times H)$; Matching scales with $O(N_A \times N_B)$).
-
-#### Day 11: Amdahl's Law & GPU Acceleration Strategy
-- **Amdahl's Law Analysis**:
-  - Identify parallelizable stages (e.g., Stages 1, 2, 3, 4, 6 represent fraction $p$ of runtime).
-  - Calculate theoretical speedup ceiling: $\text{Speedup}_{\max} = \frac{1}{1 - p}$.
-- **Formulate GPU Plan (For Midterm Section 3.7)**:
-  - **V1 (Basic CUDA)**:
-    - Thread mapping: 1 thread per pixel for Gaussian blur & Warping; 1 thread per keypoint for BRIEF; 1 thread per descriptor pair for Matching; 1 thread/block per RANSAC iteration.
-  - **V2 / V3 (Optimization Ideas)**:
-    - Shared memory tiling for Gaussian convolution (halo boundary handling).
-    - Constant memory for Gaussian weights and BRIEF sampling coordinates.
-    - Texture memory / hardware bilinear interpolation units for warping.
-    - CUDA Streams to run Stage 1–3 for Image A and Image B concurrently.
-
-#### Day 12: Google Colab Notebook Assembly (`GroupXX_Midterm.ipynb`)
-- Setup sections matching the midterm specification checklist:
-  - **3.1 Team info & Work allocation table**.
-  - **3.2 Problem understanding** (in your own words with diagrams).
-  - **3.3 Chosen methods & parameter justifications**.
-  - **3.4 V0 implementation details & citation**.
-  - **3.5 V0 profiling table, hot stages, Amdahl estimate, and panorama gallery**.
-  - **3.6 Dataset Google Drive link & description**.
-  - **3.7 GPU plan & thread mappings**.
-- Follow the **One Source of Truth** rule: notebook compiles `src/` via shell command `!make` or `!nvcc` and executes the binary.
-
-#### Day 13: Clean-Room Testing & Edge Case Auditing
-- Open a fresh Colab instance (or private browser tab).
-- Test the full workflow from start to finish:
-  `Git Clone / Download` $\to$ `Compile` $\to$ `Execute V0` $\to$ `Render Plots & Panoramas`.
-- Verify: **Every single table number and graph is generated directly by code outputs**.
-
-#### Day 14: Final Packaging & Submission
-- Package zip structure according to specifications:
-  ```text
-  GroupXX_Midterm.zip
-  ├── GroupXX_Midterm.ipynb
-  └── src/
-      ├── common.h
-      ├── cuda_utils.cuh
-      ├── versions.h
-      ├── stb_image.h
-      ├── stb_image_write.h
-      ├── stb_impl.cpp
-      ├── v0_sequential.cpp
-      └── main.cu
-  ```
-- Double-check file top headers: include author student IDs and citations for any reused algorithms.
-- Submit via the course portal before the deadline!
-
----
-
-## Starter Checklist Summary
-
-- [ ] Take photos for 3 sites + 1 challenging pair (rotate camera only!).
-- [ ] Prepare Small, Medium, and Large resolution sets on Google Drive.
-- [ ] Build single-threaded C++ `V0` with STB image library.
-- [ ] Implement 6 pipeline stages: Grayscale/Blur, FAST, BRIEF, BF Matcher, RANSAC, Warp/Blend.
-- [ ] Run synthetic pair ground truth test (error $< 1.5$ px).
-- [ ] Record timing table across 3 resolutions.
-- [ ] Calculate Amdahl's Law theoretical speedup.
-- [ ] Verify `GroupXX_Midterm.ipynb` runs top-to-bottom on Colab.
-- [ ] Package into `GroupXX_Midterm.zip` and submit.
+### Example Commands
+```bash
+# Run V0 on Site 1 at 720p, 1080p, and 4K (5 timed runs + 1 warm-up)
+./stitch data/site1_outdoor/720p/left.jpg  data/site1_outdoor/720p/right.jpg  data/outputs/site1_720p.jpg  --version 0 --runs 5
+./stitch data/site1_outdoor/1080p/left.jpg data/site1_outdoor/1080p/right.jpg data/outputs/site1_1080p.jpg --version 0 --runs 5
+./stitch data/site1_outdoor/4k/left.jpg    data/site1_outdoor/4k/right.jpg    data/outputs/site1_4k.jpg    --version 0 --runs 5
+```

@@ -15,12 +15,13 @@ SRCS      := src/main.cu \
              src/brief.cpp \
              src/homography.cpp \
              src/stb_impl.cpp
+HDRS      := $(wildcard src/*.h src/*.cuh)
 
 .PHONY: all clean
 
 all: $(TARGET)
 
-$(TARGET): $(SRCS)
+$(TARGET): $(SRCS) $(HDRS)
 	$(NVCC) $(NVCCFLAGS) $(SRCS) -o $(TARGET)
 
 clean:
