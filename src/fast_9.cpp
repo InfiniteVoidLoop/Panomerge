@@ -11,6 +11,8 @@
 
 #include "common.h"
 
+using namespace std;
+
 // NOTE: Clockwise order offsets {dx (row), dy (col)}
 static const int FAST_OFFSETS[16][2] = {
     {-3, 0},   // 0  (top)
@@ -78,7 +80,7 @@ float cornerScore(const Image& gray_img, int x, int y) {
         int nx = x + FAST_OFFSETS[k][0];
         int ny = y + FAST_OFFSETS[k][1];
         int neighbor_val = gray_img.data[nx * gray_img.width + ny];
-        score += std::abs(neighbor_val - center_val);
+        score += abs(neighbor_val - center_val);
     }
 
     return score;
@@ -124,5 +126,5 @@ float computeOrientation(const Image& gray_img, int x, int y, int patch_size) {
             }
         }
     }
-    return std::atan2(m01, m10);
+    return atan2(m01, m10);
 }

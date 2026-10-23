@@ -14,6 +14,9 @@
 #include <cstdio>
 #include <cstdlib>
 
+using namespace std;
+using namespace std::chrono;
+
 #define CHECK_CUDA(call)                                                      \
     do {                                                                      \
         cudaError_t err = call;                                               \
@@ -38,15 +41,15 @@ inline void printGpuInfo() {
 
 // NOTE: High-resolution CPU timer for V0 sequential baseline (Section 4.2)
 struct CpuTimer {
-    std::chrono::high_resolution_clock::time_point start_tp;
-    std::chrono::high_resolution_clock::time_point stop_tp;
+    high_resolution_clock::time_point start_tp;
+    high_resolution_clock::time_point stop_tp;
 
-    void Start() { start_tp = std::chrono::high_resolution_clock::now(); }
+    void Start() { start_tp = high_resolution_clock::now(); }
 
-    void Stop() { stop_tp = std::chrono::high_resolution_clock::now(); }
+    void Stop() { stop_tp = high_resolution_clock::now(); }
 
     double Elapsed() const {
-        return std::chrono::duration<double, std::milli>(stop_tp - start_tp).count();
+        return duration<double, milli>(stop_tp - start_tp).count();
     }
 };
 

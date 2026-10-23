@@ -253,8 +253,8 @@ Image warpAndBlend(const Image& left, const Image& right, const Homography& H) {
     int out_h = static_cast<int>(ceil(max_x)) - offset_x + 1;
     int out_w = static_cast<int>(ceil(max_y)) - offset_y + 1;
 
-    out_h = min(std::max(out_h, left.height), left.height * 3);
-    out_w = min(std::max(out_w, left.width), left.width * 3);
+    out_h = min(max(out_h, left.height), left.height * 3);
+    out_w = min(max(out_w, left.width), left.width * 3);
 
     Image panorama(out_w, out_h, 3);
 
@@ -273,7 +273,7 @@ Image warpAndBlend(const Image& left, const Image& right, const Homography& H) {
             double w = H_inv.data[6] * lx + H_inv.data[7] * ly + H_inv.data[8];
             bool in_right = false;
             double rx = 0.0, ry = 0.0;
-            if (std::abs(w) > 1e-9) {
+            if (abs(w) > 1e-9) {
                 rx = (H_inv.data[0] * lx + H_inv.data[1] * ly + H_inv.data[2]) / w;
                 ry = (H_inv.data[3] * lx + H_inv.data[4] * ly + H_inv.data[5]) / w;
                 in_right =

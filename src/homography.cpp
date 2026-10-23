@@ -39,15 +39,15 @@ bool solveHomography4Points(const Keypoint pts_left[4], const Keypoint pts_right
     for (int col = 0; col < 8; ++col) {
         int pivot = col;
         for (int row = col + 1; row < 8; ++row) {
-            if (std::abs(M[row][col]) > std::abs(M[pivot][col])) {
+            if (abs(M[row][col]) > abs(M[pivot][col])) {
                 pivot = row;
             }
         }
-        if (std::abs(M[pivot][col]) < 1e-9) {
+        if (abs(M[pivot][col]) < 1e-9) {
             return false;
         }
         for (int k = col; k < 9; ++k) {
-            std::swap(M[col][k], M[pivot][k]);
+            swap(M[col][k], M[pivot][k]);
         }
         for (int row = col + 1; row < 8; ++row) {
             double factor = M[row][col] / M[col][col];
@@ -80,7 +80,7 @@ int countInliers(const Homography& H, const vector<Keypoint>& kp_left,
         const Keypoint& pR = kp_right[matches[i].idx_b];
 
         double w = H.data[6] * pR.x + H.data[7] * pR.y + H.data[8];
-        if (std::abs(w) < 1e-9) {
+        if (abs(w) < 1e-9) {
             continue;
         }
         double proj_x = (H.data[0] * pR.x + H.data[1] * pR.y + H.data[2]) / w;
@@ -103,7 +103,7 @@ bool invertHomography(const Homography& H, Homography& H_inv) {
     double c02 =  (m[3] * m[7] - m[4] * m[6]);
 
     double det = m[0] * c00 + m[1] * c01 + m[2] * c02;
-    if (std::abs(det) < 1e-12) {
+    if (abs(det) < 1e-12) {
         return false;
     }
 

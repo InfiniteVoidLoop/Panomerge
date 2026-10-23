@@ -34,7 +34,7 @@ static bool loadImageRGB(const string& path, Image& out_img) {
         return false;
     }
     out_img = Image(w, h, 3);
-    std::copy(raw, raw + (w * h * 3), out_img.data);
+    copy(raw, raw + (w * h * 3), out_img.data);
     stbi_image_free(raw);
     return true;
 }

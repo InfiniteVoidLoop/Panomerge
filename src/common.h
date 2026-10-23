@@ -12,6 +12,8 @@
 #include <cstdint>
 #include <stdexcept>
 
+using namespace std;
+
 // NOTE: Image data structure
 struct Image {
     int width{0}, height{0}, channels{0};
@@ -21,7 +23,7 @@ struct Image {
 
     Image(int w, int h, int c) : width(w), height(h), channels(c) {
         if (c != 1 && c != 3) {
-            throw std::invalid_argument("Channels must be 1 or 3");
+            throw invalid_argument("Channels must be 1 or 3");
         }
         data = new uint8_t[w * h * c]();
     }
@@ -29,7 +31,7 @@ struct Image {
     Image(const Image& other) : width(other.width), height(other.height), channels(other.channels) {
         if (other.data) {
             data = new uint8_t[width * height * channels];
-            std::copy(other.data, other.data + width * height * channels, data);
+            copy(other.data, other.data + width * height * channels, data);
         }
     }
 
@@ -40,7 +42,7 @@ struct Image {
             height = other.height;
             channels = other.channels;
             data = new uint8_t[width * height * channels];
-            std::copy(other.data, other.data + width * height * channels, data);
+            copy(other.data, other.data + width * height * channels, data);
         }
         return *this;
     }

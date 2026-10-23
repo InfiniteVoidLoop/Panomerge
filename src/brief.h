@@ -10,7 +10,10 @@
 #include <vector>
 
 #include "common.h"
-std::vector<BriefPair> generateBriefPattern(int patch_size, uint32_t seed);
-BinaryDescriptor getDescriptor(int id, const std::vector<Keypoint>& keypoints,
-                               const Image& gray_img, std::vector<BriefPair> patterns);
+
+using namespace std;
+
+vector<BriefPair> generateBriefPattern(int patch_size, uint32_t seed);
+BinaryDescriptor getDescriptor(int id, const vector<Keypoint>& keypoints,
+                               const Image& gray_img, vector<BriefPair> patterns);
 #endif
