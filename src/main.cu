@@ -45,7 +45,7 @@ static bool saveImageRGB(const string& path, const Image& img) {
     if (dot_pos != string::npos) {
         ext = path.substr(dot_pos);
         for (char& ch : ext)
-            ch = static_cast<char>(tolower(ch));
+            ch = tolower(ch);
     }
 
     int ok = 0;
@@ -163,7 +163,8 @@ int main(int argc, char** argv) {
     auto pct = [&](double ms) { return (total_avg > 0.0) ? (ms / total_avg * 100.0) : 0.0; };
 
     printf("\n--------------------------------------------------------------------\n");
-    printf("%-28s | %12s | %12s | %7s\n", "Pipeline Stage", "Avg (ms)", "Min (ms)", "Share %");
+    printf("%-28s | %12s | %12s | %7s\n", "Pipeline Stage", "Avg (ms)", "Min (ms)",
+           "Runtime Percentage (%)");
     printf("--------------------------------------------------------------------\n");
     printf("%-28s | %12.3f | %12.3f | %6.2f%%\n", "Stage 1: Preprocessing", avg_time.preprocess_ms,
            min_time.preprocess_ms, pct(avg_time.preprocess_ms));

@@ -23,6 +23,6 @@ uint8_t convolvePixel(const Image& image, int x, int y, const float* kernel, int
         }
     }
 
-    return static_cast<uint8_t>(min(max(sum, 0.0f), 255.0f));
+    return min(max(sum, 0.0f), 255.0f);
 }
 

@@ -31,7 +31,7 @@ Image preprocessing(const Image& rgb_img, const ConfigParams& params) {
         float r = rgb_img.data[idx];
         float g = rgb_img.data[idx + 1];
         float b = rgb_img.data[idx + 2];
-        gray_img.data[i] = static_cast<uint8_t>(0.299f * r + 0.587f * g + 0.114f * b);
+        gray_img.data[i] = 0.299f * r + 0.587f * g + 0.114f * b;
     }
 
     // NOTE: Create blur kernel
@@ -86,7 +86,7 @@ vector<Keypoint> keypointDetection(const Image& gray_img, const ConfigParams& pa
     // NOTE: Get top-K keypoints
     sort(keypoints.begin(), keypoints.end(),
          [](const Keypoint& a, const Keypoint& b) { return a.response > b.response; });
-    if (static_cast<int>(keypoints.size()) > params.max_keypoints) {
+    if (keypoints.size() > params.max_keypoints) {
         keypoints.resize(params.max_keypoints);
     }
 
@@ -170,7 +170,7 @@ Homography estimateHomography(const vector<Keypoint>& kp_left, const vector<Keyp
     }
 
     mt19937 rng(params.random_seed);
-    uniform_int_distribution<int> dist(0, static_cast<int>(matches.size()) - 1);
+    uniform_int_distribution<int> dist(0, matches.size() - 1);
     int max_inliers = 0;
 
     for (int iter = 0; iter < params.ransac_iterations; ++iter) {
@@ -200,9 +200,9 @@ Homography estimateHomography(const vector<Keypoint>& kp_left, const vector<Keyp
 // ============================================================================
 // WARPING & BLENDING (Inverse Warping + Bilinear + Feathering)
 // ============================================================================
-void bilinearSampleRGB(const Image& img, double x, double y, uint8_t out_rgb[3]) {
-    int x0 = static_cast<int>(floor(x));
-    int y0 = static_cast<int>(floor(y));
+void bilinear(const Image& img, double x, double y, uint8_t out_rgb[3]) {
+    int x0 = floor(x);
+    int y0 = floor(y);
     int x1 = min(x0 + 1, img.height - 1);
     int y1 = min(y0 + 1, img.width - 1);
 
@@ -219,7 +219,7 @@ void bilinearSampleRGB(const Image& img, double x, double y, uint8_t out_rgb[3])
         double val = (1.0 - wx) * (1.0 - wy) * img.data[idx00 + c] +
                      (1.0 - wx) * wy * img.data[idx01 + c] + wx * (1.0 - wy) * img.data[idx10 + c] +
                      wx * wy * img.data[idx11 + c];
-        out_rgb[c] = static_cast<uint8_t>(min(max(val, 0.0), 255.0));
+        out_rgb[c] = min(max(val, 0.0), 255.0);
     }
 }
 
@@ -227,12 +227,12 @@ Image warpAndBlend(const Image& left, const Image& right, const Homography& H) {
     // NOTE: Project corners of the right image to find the bounding box
     double corners_r[4][2] = {
         {0.0, 0.0},
-        {0.0, static_cast<double>(right.width - 1)},
-        {static_cast<double>(right.height - 1), 0.0},
-        {static_cast<double>(right.height - 1), static_cast<double>(right.width - 1)}};
+        {0.0, right.width - 1.0},
+        {right.height - 1.0, 0.0},
+        {right.height - 1.0, right.width - 1.0}};
 
-    double min_x = 0.0, max_x = static_cast<double>(left.height - 1);
-    double min_y = 0.0, max_y = static_cast<double>(left.width - 1);
+    double min_x = 0.0, max_x = left.height - 1.0;
+    double min_y = 0.0, max_y = left.width - 1.0;
 
     for (int i = 0; i < 4; ++i) {
         double rx = corners_r[i][0];
@@ -248,10 +248,10 @@ Image warpAndBlend(const Image& left, const Image& right, const Homography& H) {
         }
     }
 
-    int offset_x = static_cast<int>(floor(min_x));
-    int offset_y = static_cast<int>(floor(min_y));
-    int out_h = static_cast<int>(ceil(max_x)) - offset_x + 1;
-    int out_w = static_cast<int>(ceil(max_y)) - offset_y + 1;
+    int offset_x = floor(min_x);
+    int offset_y = floor(min_y);
+    int out_h = ceil(max_x) - offset_x + 1;
+    int out_w = ceil(max_y) - offset_y + 1;
 
     out_h = min(max(out_h, left.height), left.height * 3);
     out_w = min(max(out_w, left.width), left.width * 3);
@@ -284,17 +284,17 @@ Image warpAndBlend(const Image& left, const Image& right, const Homography& H) {
 
             if (in_left && in_right) {
                 uint8_t right_rgb[3];
-                bilinearSampleRGB(right, rx, ry, right_rgb);
+                bilinear(right, rx, ry, right_rgb);
                 int left_idx = (lx * left.width + ly) * 3;
 
                 // Linear feathering weight based on horizontal distance to image borders
-                double dist_left = static_cast<double>(left.width - 1 - ly);
+                double dist_left = left.width - 1 - ly;
                 double dist_right = ry;
                 double alpha = dist_left / (dist_left + dist_right + 1e-6);
 
                 for (int c = 0; c < 3; ++c) {
                     double blended = alpha * left.data[left_idx + c] + (1.0 - alpha) * right_rgb[c];
-                    panorama.data[out_idx + c] = static_cast<uint8_t>(blended);
+                    panorama.data[out_idx + c] = blended;
                 }
             } else if (in_left) {
                 int left_idx = (lx * left.width + ly) * 3;
@@ -303,7 +303,7 @@ Image warpAndBlend(const Image& left, const Image& right, const Homography& H) {
                 panorama.data[out_idx + 2] = left.data[left_idx + 2];
             } else if (in_right) {
                 uint8_t right_rgb[3];
-                bilinearSampleRGB(right, rx, ry, right_rgb);
+                bilinear(right, rx, ry, right_rgb);
                 panorama.data[out_idx + 0] = right_rgb[0];
                 panorama.data[out_idx + 1] = right_rgb[1];
                 panorama.data[out_idx + 2] = right_rgb[2];
@@ -334,8 +334,8 @@ Image run_v0_sequential(const Image& left, const Image& right, const ConfigParam
     vector<Keypoint> kp_right = keypointDetection(gray_right, params);
     timer.Stop();
     timing.keypoints_ms = timer.Elapsed();
-    timing.num_kp_left = static_cast<int>(kp_left.size());
-    timing.num_kp_right = static_cast<int>(kp_right.size());
+    timing.num_kp_left = kp_left.size();
+    timing.num_kp_right = kp_right.size();
 
     // Stage 3: Feature Description
     timer.Start();
@@ -349,7 +349,7 @@ Image run_v0_sequential(const Image& left, const Image& right, const ConfigParam
     vector<Match> matches = keypointMatching(desc_left, desc_right, params);
     timer.Stop();
     timing.matching_ms = timer.Elapsed();
-    timing.num_matches = static_cast<int>(matches.size());
+    timing.num_matches = matches.size();
 
     // Stage 5: Homography Estimation (RANSAC)
     timer.Start();

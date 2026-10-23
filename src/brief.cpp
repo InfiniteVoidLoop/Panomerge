@@ -33,8 +33,8 @@ BinaryDescriptor getDescriptor(int id, const vector<Keypoint>& keypoints, const 
     const Keypoint& keypoint = keypoints[id];
     BinaryDescriptor descriptor;
 
-    int kx = static_cast<int>(keypoint.x);
-    int ky = static_cast<int>(keypoint.y);
+    int kx = keypoint.x;
+    int ky = keypoint.y;
 
     float cos_a = cos(keypoint.angle);
     float sin_a = sin(keypoint.angle);
@@ -46,11 +46,11 @@ BinaryDescriptor getDescriptor(int id, const vector<Keypoint>& keypoints, const 
         int dy2 = patterns[i].dy2;
 
         // NOTE: Rotate the sampling points by keypoint's angle
-        int rx1 = static_cast<int>(dx1 * cos_a - dy1 * sin_a);
-        int ry1 = static_cast<int>(dx1 * sin_a + dy1 * cos_a);
+        int rx1 = dx1 * cos_a - dy1 * sin_a;
+        int ry1 = dx1 * sin_a + dy1 * cos_a;
 
-        int rx2 = static_cast<int>(dx2 * cos_a - dy2 * sin_a);
-        int ry2 = static_cast<int>(dx2 * sin_a + dy2 * cos_a);
+        int rx2 = dx2 * cos_a - dy2 * sin_a;
+        int ry2 = dx2 * sin_a + dy2 * cos_a;
 
         int px1 = kx + rx1;
         int py1 = ky + ry1;
