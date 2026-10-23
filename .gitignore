@@ -1,5 +1,6 @@
 # Build artifacts
 stitch
+compare_opencv
 *.o
 
 # Generated panorama outputs
