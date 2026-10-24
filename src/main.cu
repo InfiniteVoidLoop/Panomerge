@@ -122,10 +122,10 @@ int main(int argc, char** argv) {
         }
     }
 
-    printf("====================================================================\n");
+    printf("===========================================================================\n");
     printf("Panorama Image Stitching Benchmark (Version V%d, Runs: %d)\n", version, runs);
     printGpuInfo();
-    printf("====================================================================\n");
+    printf("===========================================================================\n");
 
     // Load input images (excluded from pipeline timing)
     Image left_img, right_img;
@@ -189,29 +189,30 @@ int main(int argc, char** argv) {
     double total_avg = avg_time.total_ms();
     auto pct = [&](double ms) { return (total_avg > 0.0) ? (ms / total_avg * 100.0) : 0.0; };
 
-    printf("\n--------------------------------------------------------------------\n");
-    printf("%-28s | %12s | %12s | %7s\n", "Pipeline Stage", "Avg (ms)", "Min (ms)",
-           "Runtime Percentage (%)");
-    printf("--------------------------------------------------------------------\n");
-    printf("%-28s | %12.3f | %12.3f | %6.2f%%\n", "Stage 1: Preprocessing", avg_time.preprocess_ms,
+    printf("\n---------------------------------------------------------------------------\n");
+    printf("%-28s | %12s | %12s | %14s\n", "Pipeline Stage", "Avg (ms)", "Min (ms)",
+           "Percentage (%)");
+    printf("---------------------------------------------------------------------------\n");
+    printf("%-28s | %12.3f | %12.3f | %13.2f%%\n", "Stage 1: Preprocessing", avg_time.preprocess_ms,
            min_time.preprocess_ms, pct(avg_time.preprocess_ms));
-    printf("%-28s | %12.3f | %12.3f | %6.2f%%\n", "Stage 2: Keypoint Detection",
+    printf("%-28s | %12.3f | %12.3f | %13.2f%%\n", "Stage 2: Keypoint Detection",
            avg_time.keypoints_ms, min_time.keypoints_ms, pct(avg_time.keypoints_ms));
-    printf("%-28s | %12.3f | %12.3f | %6.2f%%\n", "Stage 3: BRIEF Description",
+    printf("%-28s | %12.3f | %12.3f | %13.2f%%\n", "Stage 3: BRIEF Description",
            avg_time.descriptors_ms, min_time.descriptors_ms, pct(avg_time.descriptors_ms));
-    printf("%-28s | %12.3f | %12.3f | %6.2f%%\n", "Stage 4: Feature Matching", avg_time.matching_ms,
+    printf("%-28s | %12.3f | %12.3f | %13.2f%%\n", "Stage 4: Feature Matching", avg_time.matching_ms,
            min_time.matching_ms, pct(avg_time.matching_ms));
-    printf("%-28s | %12.3f | %12.3f | %6.2f%%\n", "Stage 5: Homography (RANSAC)",
+    printf("%-28s | %12.3f | %12.3f | %13.2f%%\n", "Stage 5: Homography (RANSAC)",
            avg_time.homography_ms, min_time.homography_ms, pct(avg_time.homography_ms));
-    printf("%-28s | %12.3f | %12.3f | %6.2f%%\n", "Stage 6: Warping & Blending",
+    printf("%-28s | %12.3f | %12.3f | %13.2f%%\n", "Stage 6: Warping & Blending",
            avg_time.warping_ms, min_time.warping_ms, pct(avg_time.warping_ms));
     if (version > 0) {
-        printf("%-28s | %12.3f | %12.3f | %6.2f%%\n", "Host-Device Transfer", avg_time.transfer_ms,
+        printf("%-28s | %12.3f | %12.3f | %13.2f%%\n", "Host-Device Transfer", avg_time.transfer_ms,
                min_time.transfer_ms, pct(avg_time.transfer_ms));
     }
-    printf("--------------------------------------------------------------------\n");
-    printf("%-28s | %12.3f | %12.3f | 100.00%%\n", "Total Pipeline Time", total_avg, min_total_ms);
-    printf("--------------------------------------------------------------------\n");
+    printf("---------------------------------------------------------------------------\n");
+    printf("%-28s | %12.3f | %12.3f | %13s\n", "Total Pipeline Time", total_avg, min_total_ms,
+           "100.00%");
+    printf("---------------------------------------------------------------------------\n");
 
     printf("\nEstimated Homography Matrix H (Right -> Left):\n");
     for (int r = 0; r < 3; ++r) {
@@ -228,29 +229,29 @@ int main(int argc, char** argv) {
     double inlier_ratio_cv =
         (cv_stats.num_matches > 0) ? (100.0 * cv_stats.num_inliers / cv_stats.num_matches) : 0.0;
 
-    printf("\n====================================================================\n");
-    printf("  BENCHMARK COMPARISON: Custom V0 vs OpenCV\n");
-    printf("====================================================================\n");
-    printf("%-28s | %14s | %14s\n", "Metric", "Custom V0", "OpenCV");
-    printf("--------------------------------------------------------------------\n");
-    printf("%-28s | %14d | %14d\n", "Keypoints Left", avg_time.num_kp_left, cv_stats.num_kp_left);
-    printf("%-28s | %14d | %14d\n", "Keypoints Right", avg_time.num_kp_right,
+    printf("\n===========================================================================\n");
+    printf("  BENCHMARK COMPARISON: Custom V%d vs OpenCV\n", version);
+    printf("===========================================================================\n");
+    printf("%-35s | %17s | %17s\n", "Metric", "Custom V0", "OpenCV");
+    printf("---------------------------------------------------------------------------\n");
+    printf("%-35s | %17d | %17d\n", "Keypoints Left", avg_time.num_kp_left, cv_stats.num_kp_left);
+    printf("%-35s | %17d | %17d\n", "Keypoints Right", avg_time.num_kp_right,
            cv_stats.num_kp_right);
-    printf("%-28s | %14d | %14d\n", "Candidate Matches", avg_time.num_matches,
+    printf("%-35s | %17d | %17d\n", "Candidate Matches", avg_time.num_matches,
            cv_stats.num_matches);
-    printf("%-28s | %14d | %14d\n", "RANSAC Inliers", avg_time.num_inliers, cv_stats.num_inliers);
-    printf("%-28s | %13.2f%% | %13.2f%%\n", "Inlier Ratio", inlier_ratio_v0, inlier_ratio_cv);
-    printf("%-28s | %11.3f ms | %11.3f ms\n", "Pipeline Total Time", total_avg, cv_stats.time_ms);
-    printf("--------------------------------------------------------------------\n");
+    printf("%-35s | %17d | %17d\n", "RANSAC Inliers", avg_time.num_inliers, cv_stats.num_inliers);
+    printf("%-35s | %16.2f%% | %16.2f%%\n", "Inlier Ratio", inlier_ratio_v0, inlier_ratio_cv);
+    printf("%-35s | %14.3f ms | %14.3f ms\n", "Pipeline Total Time", total_avg, cv_stats.time_ms);
+    printf("---------------------------------------------------------------------------\n");
 
     printf("4-Corner Transfer Error (V0 vs OpenCV):\n");
     const char* corner_names[4] = {"Top-Left    ", "Top-Right   ", "Bottom-Left ", "Bottom-Right"};
     for (int c = 0; c < 4; ++c) {
         printf("  Corner %s : Diff = %8.3f px\n", corner_names[c], cv_stats.corner_errors[c]);
     }
-    printf("--------------------------------------------------------------------\n");
+    printf("---------------------------------------------------------------------------\n");
     printf("Average Corner Transfer Deviation: %8.3f pixels\n", cv_stats.avg_corner_error);
-    printf("====================================================================\n");
+    printf("===========================================================================\n");
 
     // Save both output panoramas
     string path_v0, path_opencv;
