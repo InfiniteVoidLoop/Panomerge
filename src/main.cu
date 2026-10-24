@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 
 #include "common.h"
 #include "cuda_utils.cuh"
@@ -54,6 +55,11 @@ static bool loadImageRGB(const string& path, Image& out_img) {
 }
 
 static bool saveImageRGB(const string& path, const Image& img) {
+    filesystem::path p(path);
+    if (p.has_parent_path()) {
+        filesystem::create_directories(p.parent_path());
+    }
+
     string ext = "";
     size_t dot_pos = path.find_last_of('.');
     if (dot_pos != string::npos) {
