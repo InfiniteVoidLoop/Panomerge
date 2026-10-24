@@ -5,3 +5,6 @@ stitch
 # Generated panorama outputs
 data/outputs/*
 !data/outputs/.gitkeep
+
+# Submission archives
+*.zip
