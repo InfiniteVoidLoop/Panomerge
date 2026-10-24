@@ -21,7 +21,7 @@
 
 using namespace std;
 
-static void getDualOutputPaths(const string& base_path, string& out_v0, string& out_opencv) {
+static void getOutputPaths(const string& base_path, string& out_v0, string& out_opencv) {
     size_t dot_pos = base_path.find_last_of('.');
     if (dot_pos == string::npos) {
         out_v0 = base_path + "_v0.jpg";
@@ -216,12 +216,10 @@ int main(int argc, char** argv) {
     OpenCvStats cv_stats;
     Image pano_opencv = run_opencv(left_img, right_img, params, out_H, cv_stats);
 
-    double inlier_ratio_v0 = (avg_time.num_matches > 0)
-                                 ? (100.0 * avg_time.num_inliers / avg_time.num_matches)
-                                 : 0.0;
-    double inlier_ratio_cv = (cv_stats.num_matches > 0)
-                                 ? (100.0 * cv_stats.num_inliers / cv_stats.num_matches)
-                                 : 0.0;
+    double inlier_ratio_v0 =
+        (avg_time.num_matches > 0) ? (100.0 * avg_time.num_inliers / avg_time.num_matches) : 0.0;
+    double inlier_ratio_cv =
+        (cv_stats.num_matches > 0) ? (100.0 * cv_stats.num_inliers / cv_stats.num_matches) : 0.0;
 
     printf("\n====================================================================\n");
     printf("  BENCHMARK COMPARISON: Custom V0 vs OpenCV\n");
@@ -229,8 +227,10 @@ int main(int argc, char** argv) {
     printf("%-28s | %14s | %14s\n", "Metric", "Custom V0", "OpenCV");
     printf("--------------------------------------------------------------------\n");
     printf("%-28s | %14d | %14d\n", "Keypoints Left", avg_time.num_kp_left, cv_stats.num_kp_left);
-    printf("%-28s | %14d | %14d\n", "Keypoints Right", avg_time.num_kp_right, cv_stats.num_kp_right);
-    printf("%-28s | %14d | %14d\n", "Candidate Matches", avg_time.num_matches, cv_stats.num_matches);
+    printf("%-28s | %14d | %14d\n", "Keypoints Right", avg_time.num_kp_right,
+           cv_stats.num_kp_right);
+    printf("%-28s | %14d | %14d\n", "Candidate Matches", avg_time.num_matches,
+           cv_stats.num_matches);
     printf("%-28s | %14d | %14d\n", "RANSAC Inliers", avg_time.num_inliers, cv_stats.num_inliers);
     printf("%-28s | %13.2f%% | %13.2f%%\n", "Inlier Ratio", inlier_ratio_v0, inlier_ratio_cv);
     printf("%-28s | %11.3f ms | %11.3f ms\n", "Pipeline Total Time", total_avg, cv_stats.time_ms);
@@ -247,7 +247,7 @@ int main(int argc, char** argv) {
 
     // Save both output panoramas
     string path_v0, path_opencv;
-    getDualOutputPaths(output_path, path_v0, path_opencv);
+    getOutputPaths(output_path, path_v0, path_opencv);
 
     if (!saveImageRGB(path_v0, panorama)) {
         fprintf(stderr, "Error: Failed to save V0 panorama to '%s'\n", path_v0.c_str());
