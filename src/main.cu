@@ -22,15 +22,22 @@
 using namespace std;
 
 static void getOutputPaths(const string& base_path, string& out_v0, string& out_opencv) {
-    size_t dot_pos = base_path.find_last_of('.');
-    if (dot_pos == string::npos) {
-        out_v0 = base_path + "_v0.jpg";
-        out_opencv = base_path + "_opencv.jpg";
+    filesystem::path p(base_path);
+
+    if (!base_path.empty() && (base_path.back() == '/' || !p.has_extension())) {
+        out_v0 = (p / "output_v0.jpg").string();
+        out_opencv = (p / "output_opencv.jpg").string();
     } else {
-        string stem = base_path.substr(0, dot_pos);
-        string ext = base_path.substr(dot_pos);
-        out_v0 = stem + "_v0" + ext;
-        out_opencv = stem + "_opencv" + ext;
+        string dir = p.parent_path().string();
+        string stem = p.stem().string();
+        string ext = p.extension().string();
+        if (dir.empty()) {
+            out_v0 = stem + "_v0" + ext;
+            out_opencv = stem + "_opencv" + ext;
+        } else {
+            out_v0 = dir + "/" + stem + "_v0" + ext;
+            out_opencv = dir + "/" + stem + "_opencv" + ext;
+        }
     }
 }
 
