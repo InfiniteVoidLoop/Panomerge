@@ -13,11 +13,25 @@
 
 #include "common.h"
 #include "cuda_utils.cuh"
+#include "opencv.h"
 #include "stb_image.h"
 #include "stb_image_write.h"
 #include "versions.h"
 
 using namespace std;
+
+static void getDualOutputPaths(const string& base_path, string& out_v0, string& out_opencv) {
+    size_t dot_pos = base_path.find_last_of('.');
+    if (dot_pos == string::npos) {
+        out_v0 = base_path + "_v0.jpg";
+        out_opencv = base_path + "_opencv.jpg";
+    } else {
+        string stem = base_path.substr(0, dot_pos);
+        string ext = base_path.substr(dot_pos);
+        out_v0 = stem + "_v0" + ext;
+        out_opencv = stem + "_opencv" + ext;
+    }
+}
 
 static void printUsage(const char* prog_name) {
     fprintf(stderr,
@@ -192,13 +206,56 @@ int main(int argc, char** argv) {
                out_H.data[r * 3 + 2]);
     }
 
-    // Save output panorama (excluded from pipeline timing)
-    if (!saveImageRGB(output_path, panorama)) {
-        fprintf(stderr, "Error: Failed to save output panorama to '%s'\n", output_path.c_str());
+    // Run OpenCV comparison
+    OpenCvStats cv_stats;
+    Image pano_opencv = run_opencv(left_img, right_img, params, out_H, cv_stats);
+
+    double inlier_ratio_v0 = (avg_time.num_matches > 0)
+                                 ? (100.0 * avg_time.num_inliers / avg_time.num_matches)
+                                 : 0.0;
+    double inlier_ratio_cv = (cv_stats.num_matches > 0)
+                                 ? (100.0 * cv_stats.num_inliers / cv_stats.num_matches)
+                                 : 0.0;
+
+    printf("\n====================================================================\n");
+    printf("  BENCHMARK COMPARISON: Custom V0 vs OpenCV\n");
+    printf("====================================================================\n");
+    printf("%-28s | %14s | %14s\n", "Metric", "Custom V0", "OpenCV");
+    printf("--------------------------------------------------------------------\n");
+    printf("%-28s | %14d | %14d\n", "Keypoints Left", avg_time.num_kp_left, cv_stats.num_kp_left);
+    printf("%-28s | %14d | %14d\n", "Keypoints Right", avg_time.num_kp_right, cv_stats.num_kp_right);
+    printf("%-28s | %14d | %14d\n", "Candidate Matches", avg_time.num_matches, cv_stats.num_matches);
+    printf("%-28s | %14d | %14d\n", "RANSAC Inliers", avg_time.num_inliers, cv_stats.num_inliers);
+    printf("%-28s | %13.2f%% | %13.2f%%\n", "Inlier Ratio", inlier_ratio_v0, inlier_ratio_cv);
+    printf("%-28s | %11.3f ms | %11.3f ms\n", "Pipeline Total Time", total_avg, cv_stats.time_ms);
+    printf("--------------------------------------------------------------------\n");
+
+    printf("4-Corner Transfer Error (V0 vs OpenCV):\n");
+    const char* corner_names[4] = {"Top-Left    ", "Top-Right   ", "Bottom-Left ", "Bottom-Right"};
+    for (int c = 0; c < 4; ++c) {
+        printf("  Corner %s : Diff = %8.3f px\n", corner_names[c], cv_stats.corner_errors[c]);
+    }
+    printf("--------------------------------------------------------------------\n");
+    printf("Average Corner Transfer Deviation: %8.3f pixels\n", cv_stats.avg_corner_error);
+    printf("====================================================================\n");
+
+    // Save both output panoramas
+    string path_v0, path_opencv;
+    getDualOutputPaths(output_path, path_v0, path_opencv);
+
+    if (!saveImageRGB(path_v0, panorama)) {
+        fprintf(stderr, "Error: Failed to save V0 panorama to '%s'\n", path_v0.c_str());
         return EXIT_FAILURE;
     }
-    printf("\nSaved output panorama (%d x %d) to '%s'\n", panorama.width, panorama.height,
-           output_path.c_str());
+    printf("\nSaved Custom V0 panorama (%d x %d) to '%s'\n", panorama.width, panorama.height,
+           path_v0.c_str());
+
+    if (!saveImageRGB(path_opencv, pano_opencv)) {
+        fprintf(stderr, "Error: Failed to save OpenCV panorama to '%s'\n", path_opencv.c_str());
+        return EXIT_FAILURE;
+    }
+    printf("Saved OpenCV panorama    (%d x %d) to '%s'\n", pano_opencv.width, pano_opencv.height,
+           path_opencv.c_str());
 
     return EXIT_SUCCESS;
 }
