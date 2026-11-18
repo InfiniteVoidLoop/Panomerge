@@ -18,9 +18,6 @@ Image run_v1_basic(const Image& left, const Image& right, const ConfigParams& pa
                    Homography& out_H, TimeProcessing& timing);
 
 // Temporary V0 stage declarations used during incremental V1 GPU porting
-std::vector<Match> keypointMatching(const std::vector<BinaryDescriptor>& desc_left,
-                                    const std::vector<BinaryDescriptor>& desc_right,
-                                    const ConfigParams& params);
 Homography estimateHomography(const std::vector<Keypoint>& kp_left,
                               const std::vector<Keypoint>& kp_right,
                               const std::vector<Match>& matches, const ConfigParams& params,

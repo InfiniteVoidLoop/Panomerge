@@ -3,7 +3,7 @@
 **Hardware Tested:** `NVIDIA GeForce GTX 1650 Ti (Compute Capability 7.5)`  
 **Compiler & Flags:** `nvcc -O3 -std=c++17 -gencode arch=compute_75,code=sm_75`  
 **Benchmark Protocol:** 1 warm-up run + 5 timed runs (`--runs 5`), CUDA Events (`cudaEventRecord` / `cudaEventElapsedTime`) for GPU stages & H2D/D2H transfers.  
-**Porting Status:** Stages 1–3 ported to GPU (`preprocessing`, `keypointDetection`, `keypointDescriptor`); Stages 4–6 temporarily run on V0 CPU helpers until ported step by step.
+**Porting Status:** Stages 1–4 ported to GPU (`preprocessing`, `keypointDetection`, `keypointDescriptor`, `keypointMatching`); Stages 5–6 temporarily run on V0 CPU helpers until ported step by step.
 
 ---
 
@@ -38,15 +38,23 @@
   - `generateBriefPattern` creates the 256 sampling pairs once with `random_seed = 42` and uploads `d_patterns` (4 KB) to GPU global memory.
   - Each thread loads its keypoint `(kx, ky, angle)`, rotates all 256 `(dx1, dy1, dx2, dy2)` pairs by `(cos(angle), sin(angle))`, clamps coordinates to `[0..height-1, 0..width-1]`, samples `d_blur_left` / `d_blur_right` directly from global memory without any D2H grayscale image copy, and packs the 256 comparison bits into `uint32_t data[8]`.
 
-#### Stage 4: Feature Matching (`Brute-Force Hamming + Lowe's Ratio Test`) — [Pending]
+#### Stage 4: Feature Matching (`Brute-Force Hamming + Lowe's Ratio Test`) — [DONE]
+- **Source:** [`src/v1/matching.cu`](../src/v1/matching.cu) (`matchKernel`, `v1::keypointMatching`)
+- **Grid / Block Configuration:**
+  - 1D Thread Block: `(256)`
+  - 1D Grid: `((num_left + 255) / 256)` — 1 thread per left keypoint descriptor (`<= 2000`).
+- **Implementation Notes (Global Memory Baseline):**
+  - Each thread compares its 256-bit left descriptor against all `num_right` descriptors in global memory using `__popc(desc_left[i].data[k] ^ desc_right[j].data[k])`, tracks `d1` and `d2`, applies Lowe's ratio test (`d1 < ratio_thresh * d2`), and compacts matches via `atomicAdd`.
+  - `thrust::sort` orders output matches deterministically by `idx_a` so Stage 5 RANSAC draws remain reproducible across runs.
+
 #### Stage 5: Homography Estimation (`RANSAC + 4-Point DLT`) — [Pending]
 #### Stage 6: Warping & Blending (`Inverse Warping + Bilinear + Linear Feathering`) — [Pending]
 
 ---
 
-### 5.2 Correctness Verification (V1 Stage 1–3 GPU vs V0 Sequential)
+### 5.2 Correctness Verification (V1 Stage 1–4 GPU vs V0 Sequential)
 
-| Dataset Pair | Metric | V0 (CPU) | V1 (Stage 1–3 GPU) | Match vs V1 Stage 2? |
+| Dataset Pair | Metric | V0 (CPU) | V1 (Stage 1–4 GPU) | Match vs V1 Stage 3? |
 | :--- | :--- | :---: | :---: | :---: |
 | `site3_indoor/720p` | Keypoints (L / R) | 85 / 102 | 85 / 103 | Exact |
 | `site3_indoor/720p` | Matches / Inliers | 60 / 57 (95.00%) | 58 / 55 (94.83%) | Exact |
@@ -56,19 +64,19 @@
 | `site1_outdoor/1080p` | Matches / Inliers | 278 / 230 (82.73%) | 277 / 220 (79.42%) | Exact (11.533 px) |
 | `site1_outdoor/4k` | Matches / Inliers | 152 / 74 (48.68%) | 152 / 68 (44.74%) | Exact (53.530 px) |
 
-Moving Stage 3 (`getDescriptorKernel`) onto GPU produced **100% identical** matches, inliers, homography matrices, and corner transfer deviations compared to CPU `keypointDescriptor` on the same GPU keypoints.
+Moving Stage 4 (`matchKernel`) onto GPU produced **100% identical** matches, inliers, homography matrices, and corner transfer deviations compared to CPU `keypointMatching`.
 
 ---
 
-### 5.3 Performance & Speedup (Stages 1–3 Checkpoint on `site1_outdoor`)
+### 5.3 Performance & Speedup (Stages 1–4 Checkpoint on `site1_outdoor`)
 
-| Resolution | V0 Stage 3 Avg (ms) | V1 Stage 3 GPU Avg (ms) | Stage 3 Speedup | V1 Stage 1 (ms) | V1 Stage 2 (ms) | Transfer Avg (ms)* | V0 Total (ms) | V1 Partial Total (ms) | Partial Speedup |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **720p** (`1280x720`) | 10.149 | **0.287** | **35.36x** | 0.653 | 1.521 | 1.458 | 269.855 | 124.368 | **2.17x** |
-| **1080p** (`1920x1080`) | 14.914 | **0.397** | **37.57x** | 1.453 | 2.020 | 3.455 | 597.073 | 201.011 | **2.97x** |
-| **4K** (`3840x2160`) | 13.990 | **0.582** | **24.04x** | 6.465 | 5.495 | 7.768 | 2023.472 | 622.075 | **3.25x** |
+| Resolution | V0 Stage 4 Avg (ms) | V1 Stage 4 GPU Avg (ms) | Stage 4 Speedup | Transfer Avg (ms) | V0 Total (ms) | V1 Partial Total (ms) | Partial Speedup |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **720p** (`1280x720`) | 40.458 | **0.297** | **136.22x** | 1.301 | 269.855 | 76.701 | **3.52x** |
+| **1080p** (`1920x1080`) | 69.998 | **0.958** | **73.07x** | 1.771 | 597.073 | 129.891 | **4.60x** |
+| **4K** (`3840x2160`) | 68.818 | **0.502** | **137.09x** | 7.304 | 2023.472 | 525.731 | **3.85x** |
 
-*\*Note: Eliminating the temporary D2H copy of full grayscale images reduced total D2H transfer at 4K across the 6 runs from `99.9 MB` down to just `1.15 MB` (small keypoint/descriptor arrays for CPU Stages 4–6), bringing 4K transfer time down from `12.510 ms` to `7.768 ms`.*
+*Note: Remaining CPU Stages 5 & 6 (`Warping` alone takes `501.09 ms`, `95.3%` at 4K) now dominate execution time.*
 
 ### 5.4 Nsight Systems (`nsys`) Observation (Stages 1–3 @ 4K)
 Running `nsys profile --trace=cuda --stats=true ./stitch ... --version 1 --runs 5` on `4K` shows:

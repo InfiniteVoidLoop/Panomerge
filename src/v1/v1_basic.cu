@@ -3,9 +3,9 @@
 // Author:      Dang Vo Hong Phuc (InfiniteVoidLoop)
 // Created:     2026-11-18
 // Description: Version 1 (Basic CUDA) pipeline orchestrator.
-//              Currently ported: Stage 1 (Preprocessing), Stage 2 (Keypoint Detection),
-//                                Stage 3 (BRIEF Description).
-//              Stages 4-6 temporarily invoke V0 CPU helpers until ported step by step.
+//              Currently ported: Stages 1-4 (Preprocessing, Keypoint Detection,
+//                                BRIEF Description, Feature Matching).
+//              Stages 5-6 temporarily invoke V0 CPU helpers until ported step by step.
 // ============================================================================
 
 #include <cuda_runtime.h>
@@ -17,6 +17,7 @@
 #include "common.h"
 #include "cuda_utils.cuh"
 #include "fast_9.cuh"
+#include "matching.cuh"
 #include "preprocessing.cuh"
 #include "versions.h"
 
@@ -61,6 +62,9 @@ Image run_v1_basic(const Image& left, const Image& right, const ConfigParams& pa
     BinaryDescriptor* d_desc_left = nullptr;
     BinaryDescriptor* d_desc_right = nullptr;
 
+    Match* d_matches = nullptr;
+    int* d_num_matches = nullptr;
+
     CHECK_CUDA(cudaMalloc(&d_rgb_left, left_rgb_bytes));
     CHECK_CUDA(cudaMalloc(&d_rgb_right, right_rgb_bytes));
     CHECK_CUDA(cudaMalloc(&d_gray_tmp_left, left_gray_bytes));
@@ -77,6 +81,9 @@ Image run_v1_basic(const Image& left, const Image& right, const ConfigParams& pa
     CHECK_CUDA(cudaMalloc(&d_patterns, pattern_bytes));
     CHECK_CUDA(cudaMalloc(&d_desc_left, max_kept * sizeof(BinaryDescriptor)));
     CHECK_CUDA(cudaMalloc(&d_desc_right, max_kept * sizeof(BinaryDescriptor)));
+
+    CHECK_CUDA(cudaMalloc(&d_matches, max_kept * sizeof(Match)));
+    CHECK_CUDA(cudaMalloc(&d_num_matches, sizeof(int)));
 
     // H2D transfers
     gpu_timer.Start();
@@ -116,24 +123,31 @@ Image run_v1_basic(const Image& left, const Image& right, const ConfigParams& pa
     gpu_timer.Stop();
     timing.descriptors_ms = gpu_timer.Elapsed();
 
-    // Temporary D2H copy of keypoints & descriptors while Stages 4-6 are still on CPU
+    // Stage 4 (GPU): Feature Matching (Brute-Force Hamming + Lowe's Ratio Test)
+    gpu_timer.Start();
+    int num_matches = v1::keypointMatching(d_desc_left, num_kp_left, d_desc_right, num_kp_right,
+                                           params.ratio_thresh, d_matches, d_num_matches);
+    gpu_timer.Stop();
+    timing.matching_ms = gpu_timer.Elapsed();
+    timing.num_matches = num_matches;
+
+    // Temporary D2H copy of keypoints & matches while Stages 5-6 are still on CPU
     vector<Keypoint> kp_left(min(num_kp_left, max_kept));
     vector<Keypoint> kp_right(min(num_kp_right, max_kept));
-    vector<BinaryDescriptor> desc_left(min(num_kp_left, max_kept));
-    vector<BinaryDescriptor> desc_right(min(num_kp_right, max_kept));
+    vector<Match> matches(num_matches);
 
     gpu_timer.Start();
     if (num_kp_left > 0) {
         CHECK_CUDA(cudaMemcpy(kp_left.data(), d_kp_left, num_kp_left * sizeof(Keypoint),
                               cudaMemcpyDeviceToHost));
-        CHECK_CUDA(cudaMemcpy(desc_left.data(), d_desc_left,
-                              num_kp_left * sizeof(BinaryDescriptor), cudaMemcpyDeviceToHost));
     }
     if (num_kp_right > 0) {
         CHECK_CUDA(cudaMemcpy(kp_right.data(), d_kp_right, num_kp_right * sizeof(Keypoint),
                               cudaMemcpyDeviceToHost));
-        CHECK_CUDA(cudaMemcpy(desc_right.data(), d_desc_right,
-                              num_kp_right * sizeof(BinaryDescriptor), cudaMemcpyDeviceToHost));
+    }
+    if (num_matches > 0) {
+        CHECK_CUDA(cudaMemcpy(matches.data(), d_matches, num_matches * sizeof(Match),
+                              cudaMemcpyDeviceToHost));
     }
     gpu_timer.Stop();
     timing.transfer_ms += gpu_timer.Elapsed();
@@ -152,13 +166,8 @@ Image run_v1_basic(const Image& left, const Image& right, const ConfigParams& pa
     CHECK_CUDA(cudaFree(d_patterns));
     CHECK_CUDA(cudaFree(d_desc_left));
     CHECK_CUDA(cudaFree(d_desc_right));
-
-    // Stage 4 (Temporary CPU fallback until Stage 4 GPU kernel is ported)
-    cpu_timer.Start();
-    vector<Match> matches = keypointMatching(desc_left, desc_right, params);
-    cpu_timer.Stop();
-    timing.matching_ms = cpu_timer.Elapsed();
-    timing.num_matches = matches.size();
+    CHECK_CUDA(cudaFree(d_matches));
+    CHECK_CUDA(cudaFree(d_num_matches));
 
     // Stage 5 (Temporary CPU fallback until Stage 5 GPU kernel is ported)
     cpu_timer.Start();
