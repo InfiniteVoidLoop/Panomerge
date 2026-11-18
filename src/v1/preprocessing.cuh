@@ -12,8 +12,8 @@
 
 namespace v1 {
 
-void launchPreprocessOnGpu(const uint8_t* d_rgb, uint8_t* d_gray_tmp, uint8_t* d_blurred,
-                           int width, int height, const float* d_kernel, int filter_width);
+void preprocessing(const uint8_t* d_rgb, uint8_t* d_gray, uint8_t* d_blurred, int width,
+                   int height, const float* d_kernel, int filter_width);
 
 }  // namespace v1
 

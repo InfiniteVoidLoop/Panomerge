@@ -21,8 +21,8 @@ using namespace std;
 namespace v1 {
 
 // NOTE: In this codebase, x is row (0..height-1) and y is col (0..width-1).
-__global__ void fastCornerScoreKernel(const uint8_t* gray, float* score_map, int width, int height,
-                                      int threshold) {
+__global__ void fastCornerKernel(const uint8_t* gray, float* score_map, int width, int height,
+                                 int threshold) {
     int y = blockIdx.x * blockDim.x + threadIdx.x;
     int x = blockIdx.y * blockDim.y + threadIdx.y;
     if (x >= height || y >= width) {
@@ -87,8 +87,8 @@ __global__ void fastCornerScoreKernel(const uint8_t* gray, float* score_map, int
     score_map[x * width + y] = score;
 }
 
-__global__ void nmsCompactKernel(const float* score_map, int width, int height, int nms_window,
-                                 Keypoint* candidates, int* num_candidates, int max_candidates) {
+__global__ void nmsKernel(const float* score_map, int width, int height, int nms_window,
+                          Keypoint* candidates, int* num_candidates, int max_candidates) {
     int y = blockIdx.x * blockDim.x + threadIdx.x;
     int x = blockIdx.y * blockDim.y + threadIdx.y;
     if (x >= height || y >= width) {
@@ -125,8 +125,8 @@ __global__ void nmsCompactKernel(const float* score_map, int width, int height, 
     }
 }
 
-__global__ void computeOrientationKernel(const uint8_t* gray, Keypoint* keypoints, int num_kept,
-                                         int width, int height, int patch_size) {
+__global__ void orientationKernel(const uint8_t* gray, Keypoint* keypoints, int num_kept,
+                                  int width, int height, int patch_size) {
     int idx = blockIdx.x * blockDim.x + threadIdx.x;
     if (idx >= num_kept) {
         return;
@@ -165,20 +165,18 @@ struct KeypointDescCompare {
     }
 };
 
-int launchKeypointDetectionOnGpu(const uint8_t* d_blurred, float* d_score_map,
-                                 Keypoint* d_candidates, int* d_num_candidates,
-                                 int max_candidates, int width, int height,
-                                 const ConfigParams& params) {
+int keypointDetection(const uint8_t* d_gray, float* d_score_map, Keypoint* d_candidates,
+                      int* d_num_candidates, int max_candidates, int width, int height,
+                      const ConfigParams& params) {
     dim3 block(16, 16);
     dim3 grid((width + block.x - 1) / block.x, (height + block.y - 1) / block.y);
 
-    fastCornerScoreKernel<<<grid, block>>>(d_blurred, d_score_map, width, height,
-                                           params.fast_threshold);
+    fastCornerKernel<<<grid, block>>>(d_gray, d_score_map, width, height, params.fast_threshold);
     CHECK_CUDA(cudaGetLastError());
 
     CHECK_CUDA(cudaMemset(d_num_candidates, 0, sizeof(int)));
-    nmsCompactKernel<<<grid, block>>>(d_score_map, width, height, params.nms_window, d_candidates,
-                                      d_num_candidates, max_candidates);
+    nmsKernel<<<grid, block>>>(d_score_map, width, height, params.nms_window, d_candidates,
+                               d_num_candidates, max_candidates);
     CHECK_CUDA(cudaGetLastError());
 
     int num_candidates = 0;
@@ -196,8 +194,8 @@ int launchKeypointDetectionOnGpu(const uint8_t* d_blurred, float* d_score_map,
     int num_kept = min(num_candidates, params.max_keypoints);
     int threads_1d = 256;
     int blocks_1d = (num_kept + threads_1d - 1) / threads_1d;
-    computeOrientationKernel<<<blocks_1d, threads_1d>>>(d_blurred, d_candidates, num_kept, width,
-                                                        height, params.patch_size);
+    orientationKernel<<<blocks_1d, threads_1d>>>(d_gray, d_candidates, num_kept, width, height,
+                                                 params.patch_size);
     CHECK_CUDA(cudaGetLastError());
 
     return num_kept;

@@ -32,8 +32,8 @@ __global__ void rgbToGrayKernel(const uint8_t* rgb, uint8_t* gray, int width, in
     gray[gray_idx] = 0.299f * r + 0.587f * g + 0.114f * b;
 }
 
-__global__ void boxBlur2DKernel(const uint8_t* gray, uint8_t* blurred, int width, int height,
-                                const float* kernel, int kernel_size) {
+__global__ void boxBlurKernel(const uint8_t* gray, uint8_t* blurred, int width, int height,
+                              const float* kernel, int kernel_size) {
     int px = blockIdx.x * blockDim.x + threadIdx.x;
     int py = blockIdx.y * blockDim.y + threadIdx.y;
     if (px >= width || py >= height) {
@@ -62,15 +62,15 @@ __global__ void boxBlur2DKernel(const uint8_t* gray, uint8_t* blurred, int width
     blurred[py * width + px] = sum;
 }
 
-void launchPreprocessOnGpu(const uint8_t* d_rgb, uint8_t* d_gray_tmp, uint8_t* d_blurred,
-                           int width, int height, const float* d_kernel, int filter_width) {
+void preprocessing(const uint8_t* d_rgb, uint8_t* d_gray, uint8_t* d_blurred, int width,
+                   int height, const float* d_kernel, int filter_width) {
     dim3 block(16, 16);
     dim3 grid((width + block.x - 1) / block.x, (height + block.y - 1) / block.y);
 
-    rgbToGrayKernel<<<grid, block>>>(d_rgb, d_gray_tmp, width, height);
+    rgbToGrayKernel<<<grid, block>>>(d_rgb, d_gray, width, height);
     CHECK_CUDA(cudaGetLastError());
 
-    boxBlur2DKernel<<<grid, block>>>(d_gray_tmp, d_blurred, width, height, d_kernel, filter_width);
+    boxBlurKernel<<<grid, block>>>(d_gray, d_blurred, width, height, d_kernel, filter_width);
     CHECK_CUDA(cudaGetLastError());
 }
 

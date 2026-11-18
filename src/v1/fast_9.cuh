@@ -14,10 +14,9 @@
 
 namespace v1 {
 
-int launchKeypointDetectionOnGpu(const uint8_t* d_blurred, float* d_score_map,
-                                 Keypoint* d_candidates, int* d_num_candidates,
-                                 int max_candidates, int width, int height,
-                                 const ConfigParams& params);
+int keypointDetection(const uint8_t* d_gray, float* d_score_map, Keypoint* d_candidates,
+                      int* d_num_candidates, int max_candidates, int width, int height,
+                      const ConfigParams& params);
 
 }  // namespace v1
 
