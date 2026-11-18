@@ -1,6 +1,7 @@
 # Build artifacts
 stitch
 *.o
+build/
 
 # Generated panorama outputs
 data/outputs/*

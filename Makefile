@@ -4,27 +4,41 @@
 # Description: Build configuration for Panorama Image Stitching (./stitch)
 # =============================================================================
 
+OPENCV_CFLAGS := $(shell pkg-config --cflags opencv4 2>/dev/null || pkg-config --cflags opencv5 2>/dev/null || pkg-config --cflags opencv 2>/dev/null)
+OPENCV_LIBS   := $(shell pkg-config --libs opencv4 2>/dev/null || pkg-config --libs opencv5 2>/dev/null || pkg-config --libs opencv 2>/dev/null)
+
 NVCC      := nvcc
-NVCCFLAGS := -O3 -std=c++17 -arch=sm_75 -Isrc $(shell pkg-config --cflags opencv5)
-LDFLAGS   := $(shell pkg-config --libs opencv5)
+CUDA_ARCH ?= -gencode arch=compute_75,code=sm_75 -gencode arch=compute_75,code=compute_75
+NVCCFLAGS := -O3 -std=c++17 $(CUDA_ARCH) -Isrc $(OPENCV_CFLAGS)
+LDFLAGS   := $(OPENCV_LIBS)
 
 TARGET    := stitch
 SRCS      := src/main.cu \
              src/v0_sequential.cpp \
+             src/v1_basic.cu \
              src/opencv.cpp \
              src/convolution.cpp \
              src/fast_9.cpp \
              src/brief.cpp \
              src/homography.cpp \
              src/stb_impl.cpp
+OBJS      := $(patsubst src/%,build/%.o,$(basename $(SRCS)))
 HDRS      := $(wildcard src/*.h src/*.cuh)
 
 .PHONY: all clean
 
 all: $(TARGET)
 
-$(TARGET): $(SRCS) $(HDRS)
-	$(NVCC) $(NVCCFLAGS) $(SRCS) $(LDFLAGS) -o $(TARGET)
+$(TARGET): $(OBJS)
+	$(NVCC) $(NVCCFLAGS) $(OBJS) $(LDFLAGS) -o $(TARGET)
+
+build/%.o: src/%.cu $(HDRS)
+	@mkdir -p build
+	$(NVCC) $(NVCCFLAGS) -c $< -o $@
+
+build/%.o: src/%.cpp $(HDRS)
+	@mkdir -p build
+	$(NVCC) $(NVCCFLAGS) -c $< -o $@
 
 clean:
-	rm -f $(TARGET) *.o
+	rm -rf $(TARGET) *.o build

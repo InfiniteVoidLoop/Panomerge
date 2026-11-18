@@ -21,21 +21,23 @@
 
 using namespace std;
 
-static void getOutputPaths(const string& base_path, string& out_v0, string& out_opencv) {
+static void getOutputPaths(const string& base_path, int version, string& out_custom,
+                           string& out_opencv) {
     filesystem::path p(base_path);
+    string ver_tag = "_v" + to_string(version);
 
     if (!base_path.empty() && (base_path.back() == '/' || !p.has_extension())) {
-        out_v0 = (p / "output_v0.jpg").string();
+        out_custom = (p / ("output" + ver_tag + ".jpg")).string();
         out_opencv = (p / "output_opencv.jpg").string();
     } else {
         string dir = p.parent_path().string();
         string stem = p.stem().string();
         string ext = p.extension().string();
         if (dir.empty()) {
-            out_v0 = stem + "_v0" + ext;
+            out_custom = stem + ver_tag + ext;
             out_opencv = stem + "_opencv" + ext;
         } else {
-            out_v0 = dir + "/" + stem + "_v0" + ext;
+            out_custom = dir + "/" + stem + ver_tag + ext;
             out_opencv = dir + "/" + stem + "_opencv" + ext;
         }
     }
@@ -91,9 +93,10 @@ static Image dispatchVersion(int version, const Image& left, const Image& right,
     switch (version) {
         case 0:
             return run_v0_sequential(left, right, params, out_H, timing);
+        case 1:
+            return run_v1_basic(left, right, params, out_H, timing);
         default:
-            fprintf(stderr, "Error: Unsupported version %d (only --version 0 is implemented)\n",
-                    version);
+            fprintf(stderr, "Error: Unsupported version %d (supported: 0, 1)\n", version);
             exit(EXIT_FAILURE);
     }
 }
@@ -229,10 +232,13 @@ int main(int argc, char** argv) {
     double inlier_ratio_cv =
         (cv_stats.num_matches > 0) ? (100.0 * cv_stats.num_inliers / cv_stats.num_matches) : 0.0;
 
+    char custom_label[32];
+    snprintf(custom_label, sizeof(custom_label), "Custom V%d", version);
+
     printf("\n===========================================================================\n");
-    printf("  BENCHMARK COMPARISON: Custom V%d vs OpenCV\n", version);
+    printf("  BENCHMARK COMPARISON: %s vs OpenCV\n", custom_label);
     printf("===========================================================================\n");
-    printf("%-35s | %17s | %17s\n", "Metric", "Custom V0", "OpenCV");
+    printf("%-35s | %17s | %17s\n", "Metric", custom_label, "OpenCV");
     printf("---------------------------------------------------------------------------\n");
     printf("%-35s | %17d | %17d\n", "Keypoints Left", avg_time.num_kp_left, cv_stats.num_kp_left);
     printf("%-35s | %17d | %17d\n", "Keypoints Right", avg_time.num_kp_right,
@@ -244,7 +250,7 @@ int main(int argc, char** argv) {
     printf("%-35s | %14.3f ms | %14.3f ms\n", "Pipeline Total Time", total_avg, cv_stats.time_ms);
     printf("---------------------------------------------------------------------------\n");
 
-    printf("4-Corner Transfer Error (V0 vs OpenCV):\n");
+    printf("4-Corner Transfer Error (%s vs OpenCV):\n", custom_label);
     const char* corner_names[4] = {"Top-Left    ", "Top-Right   ", "Bottom-Left ", "Bottom-Right"};
     for (int c = 0; c < 4; ++c) {
         printf("  Corner %s : Diff = %8.3f px\n", corner_names[c], cv_stats.corner_errors[c]);
@@ -254,15 +260,16 @@ int main(int argc, char** argv) {
     printf("===========================================================================\n");
 
     // Save both output panoramas
-    string path_v0, path_opencv;
-    getOutputPaths(output_path, path_v0, path_opencv);
+    string path_custom, path_opencv;
+    getOutputPaths(output_path, version, path_custom, path_opencv);
 
-    if (!saveImageRGB(path_v0, panorama)) {
-        fprintf(stderr, "Error: Failed to save V0 panorama to '%s'\n", path_v0.c_str());
+    if (!saveImageRGB(path_custom, panorama)) {
+        fprintf(stderr, "Error: Failed to save %s panorama to '%s'\n", custom_label,
+                path_custom.c_str());
         return EXIT_FAILURE;
     }
-    printf("\nSaved Custom V0 panorama (%d x %d) to '%s'\n", panorama.width, panorama.height,
-           path_v0.c_str());
+    printf("\nSaved %s panorama (%d x %d) to '%s'\n", custom_label, panorama.width,
+           panorama.height, path_custom.c_str());
 
     if (!saveImageRGB(path_opencv, pano_opencv)) {
         fprintf(stderr, "Error: Failed to save OpenCV panorama to '%s'\n", path_opencv.c_str());
