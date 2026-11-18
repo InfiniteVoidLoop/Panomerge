@@ -1,0 +1,206 @@
+// ============================================================================
+// File:        fast_9.cu
+// Author:      Dang Vo Hong Phuc (InfiniteVoidLoop)
+// Created:     2026-11-18
+// Description: V1 CUDA implementation of Stage 2 FAST-9 Keypoint Detection on global memory.
+// ============================================================================
+
+#include <cuda_runtime.h>
+#include <thrust/device_ptr.h>
+#include <thrust/execution_policy.h>
+#include <thrust/sort.h>
+
+#include <algorithm>
+#include <cmath>
+
+#include "fast_9.cuh"
+#include "cuda_utils.cuh"
+
+using namespace std;
+
+namespace v1 {
+
+// NOTE: In this codebase, x is row (0..height-1) and y is col (0..width-1).
+__global__ void fastCornerScoreKernel(const uint8_t* gray, float* score_map, int width, int height,
+                                      int threshold) {
+    int y = blockIdx.x * blockDim.x + threadIdx.x;
+    int x = blockIdx.y * blockDim.y + threadIdx.y;
+    if (x >= height || y >= width) {
+        return;
+    }
+
+    if (x < 3 || x >= height - 3 || y < 3 || y >= width - 3) {
+        score_map[x * width + y] = 0.0f;
+        return;
+    }
+
+    const int offsets[16][2] = {
+        {-3, 0},  {-3, 1},  {-2, 2},  {-1, 3},
+        {0, 3},   {1, 3},   {2, 2},   {3, 1},
+        {3, 0},   {3, -1},  {2, -2},  {1, -3},
+        {0, -3},  {-1, -3}, {-2, -2}, {-3, -1}
+    };
+
+    int center_val = gray[x * width + y];
+    int high_thresh = center_val + threshold;
+    int low_thresh = center_val - threshold;
+
+    int brighter_count = 0;
+    int darker_count = 0;
+    bool is_corner = false;
+
+    for (int k = 0; k < 16 + 8; ++k) {
+        int idx = k % 16;
+        int nx = x + offsets[idx][0];
+        int ny = y + offsets[idx][1];
+        int neighbor_val = gray[nx * width + ny];
+
+        if (neighbor_val > high_thresh) {
+            brighter_count++;
+            darker_count = 0;
+        } else if (neighbor_val < low_thresh) {
+            darker_count++;
+            brighter_count = 0;
+        } else {
+            brighter_count = 0;
+            darker_count = 0;
+        }
+
+        if (brighter_count >= 9 || darker_count >= 9) {
+            is_corner = true;
+            break;
+        }
+    }
+
+    if (!is_corner) {
+        score_map[x * width + y] = 0.0f;
+        return;
+    }
+
+    float score = 0.0f;
+    for (int k = 0; k < 16; ++k) {
+        int nx = x + offsets[k][0];
+        int ny = y + offsets[k][1];
+        int neighbor_val = gray[nx * width + ny];
+        score += abs(neighbor_val - center_val);
+    }
+    score_map[x * width + y] = score;
+}
+
+__global__ void nmsCompactKernel(const float* score_map, int width, int height, int nms_window,
+                                 Keypoint* candidates, int* num_candidates, int max_candidates) {
+    int y = blockIdx.x * blockDim.x + threadIdx.x;
+    int x = blockIdx.y * blockDim.y + threadIdx.y;
+    if (x >= height || y >= width) {
+        return;
+    }
+
+    float center_score = score_map[x * width + y];
+    if (center_score <= 0.0f) {
+        return;
+    }
+
+    int radius = nms_window / 2;
+    for (int dx = -radius; dx <= radius; ++dx) {
+        for (int dy = -radius; dy <= radius; ++dy) {
+            if (dx == 0 && dy == 0) {
+                continue;
+            }
+            int nx = x + dx;
+            int ny = y + dy;
+            if (nx >= 0 && nx < height && ny >= 0 && ny < width) {
+                if (score_map[nx * width + ny] >= center_score) {
+                    return;
+                }
+            }
+        }
+    }
+
+    int out_idx = atomicAdd(num_candidates, 1);
+    if (out_idx < max_candidates) {
+        candidates[out_idx].x = x;
+        candidates[out_idx].y = y;
+        candidates[out_idx].response = center_score;
+        candidates[out_idx].angle = 0.0f;
+    }
+}
+
+__global__ void computeOrientationKernel(const uint8_t* gray, Keypoint* keypoints, int num_kept,
+                                         int width, int height, int patch_size) {
+    int idx = blockIdx.x * blockDim.x + threadIdx.x;
+    if (idx >= num_kept) {
+        return;
+    }
+
+    int kx = keypoints[idx].x;
+    int ky = keypoints[idx].y;
+    int radius = patch_size / 2;
+    float m10 = 0.0f;
+    float m01 = 0.0f;
+
+    for (int dx = -radius; dx <= radius; ++dx) {
+        for (int dy = -radius; dy <= radius; ++dy) {
+            int nx = kx + dx;
+            int ny = ky + dy;
+            if (nx >= 0 && nx < height && ny >= 0 && ny < width) {
+                int pixel_val = gray[nx * width + ny];
+                m10 += dx * pixel_val;
+                m01 += dy * pixel_val;
+            }
+        }
+    }
+
+    keypoints[idx].angle = atan2(m01, m10);
+}
+
+struct KeypointDescCompare {
+    __host__ __device__ bool operator()(const Keypoint& a, const Keypoint& b) const {
+        if (a.response != b.response) {
+            return a.response > b.response;
+        }
+        if (a.x != b.x) {
+            return a.x < b.x;
+        }
+        return a.y < b.y;
+    }
+};
+
+int launchKeypointDetectionOnGpu(const uint8_t* d_blurred, float* d_score_map,
+                                 Keypoint* d_candidates, int* d_num_candidates,
+                                 int max_candidates, int width, int height,
+                                 const ConfigParams& params) {
+    dim3 block(16, 16);
+    dim3 grid((width + block.x - 1) / block.x, (height + block.y - 1) / block.y);
+
+    fastCornerScoreKernel<<<grid, block>>>(d_blurred, d_score_map, width, height,
+                                           params.fast_threshold);
+    CHECK_CUDA(cudaGetLastError());
+
+    CHECK_CUDA(cudaMemset(d_num_candidates, 0, sizeof(int)));
+    nmsCompactKernel<<<grid, block>>>(d_score_map, width, height, params.nms_window, d_candidates,
+                                      d_num_candidates, max_candidates);
+    CHECK_CUDA(cudaGetLastError());
+
+    int num_candidates = 0;
+    CHECK_CUDA(cudaMemcpy(&num_candidates, d_num_candidates, sizeof(int), cudaMemcpyDeviceToHost));
+    if (num_candidates > max_candidates) {
+        num_candidates = max_candidates;
+    }
+    if (num_candidates <= 0) {
+        return 0;
+    }
+
+    thrust::device_ptr<Keypoint> kp_begin(d_candidates);
+    thrust::sort(thrust::device, kp_begin, kp_begin + num_candidates, KeypointDescCompare());
+
+    int num_kept = min(num_candidates, params.max_keypoints);
+    int threads_1d = 256;
+    int blocks_1d = (num_kept + threads_1d - 1) / threads_1d;
+    computeOrientationKernel<<<blocks_1d, threads_1d>>>(d_blurred, d_candidates, num_kept, width,
+                                                        height, params.patch_size);
+    CHECK_CUDA(cudaGetLastError());
+
+    return num_kept;
+}
+
+}  // namespace v1

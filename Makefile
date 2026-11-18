@@ -14,16 +14,18 @@ LDFLAGS   := $(OPENCV_LIBS)
 
 TARGET    := stitch
 SRCS      := src/main.cu \
-             src/v0_sequential.cpp \
-             src/v1_basic.cu \
              src/opencv.cpp \
-             src/convolution.cpp \
-             src/fast_9.cpp \
-             src/brief.cpp \
-             src/homography.cpp \
-             src/stb_impl.cpp
+             src/stb_impl.cpp \
+             src/v0/v0_sequential.cpp \
+             src/v0/convolution.cpp \
+             src/v0/fast_9.cpp \
+             src/v0/brief.cpp \
+             src/v0/homography.cpp \
+             src/v1/v1_basic.cu \
+             src/v1/preprocessing.cu \
+             src/v1/fast_9.cu
 OBJS      := $(patsubst src/%,build/%.o,$(basename $(SRCS)))
-HDRS      := $(wildcard src/*.h src/*.cuh)
+HDRS      := $(wildcard src/*.h src/*.cuh src/v0/*.h src/v1/*.cuh)
 
 .PHONY: all clean
 
@@ -33,11 +35,11 @@ $(TARGET): $(OBJS)
 	$(NVCC) $(NVCCFLAGS) $(OBJS) $(LDFLAGS) -o $(TARGET)
 
 build/%.o: src/%.cu $(HDRS)
-	@mkdir -p build
+	@mkdir -p $(dir $@)
 	$(NVCC) $(NVCCFLAGS) -c $< -o $@
 
 build/%.o: src/%.cpp $(HDRS)
-	@mkdir -p build
+	@mkdir -p $(dir $@)
 	$(NVCC) $(NVCCFLAGS) -c $< -o $@
 
 clean:
