@@ -17,11 +17,7 @@ Image run_v0_sequential(const Image& left, const Image& right, const ConfigParam
 Image run_v1_basic(const Image& left, const Image& right, const ConfigParams& params,
                    Homography& out_H, TimeProcessing& timing);
 
-// Temporary V0 stage declarations used during incremental V1 GPU porting
-Homography estimateHomography(const std::vector<Keypoint>& kp_left,
-                              const std::vector<Keypoint>& kp_right,
-                              const std::vector<Match>& matches, const ConfigParams& params,
-                              int& out_inliers);
+// Temporary V0 stage declaration used during incremental V1 GPU porting
 Image warpAndBlend(const Image& left, const Image& right, const Homography& H);
 
 #endif

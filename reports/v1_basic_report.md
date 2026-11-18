@@ -3,7 +3,7 @@
 **Hardware Tested:** `NVIDIA GeForce GTX 1650 Ti (Compute Capability 7.5)`  
 **Compiler & Flags:** `nvcc -O3 -std=c++17 -gencode arch=compute_75,code=sm_75`  
 **Benchmark Protocol:** 1 warm-up run + 5 timed runs (`--runs 5`), CUDA Events (`cudaEventRecord` / `cudaEventElapsedTime`) for GPU stages & H2D/D2H transfers.  
-**Porting Status:** Stages 1–4 ported to GPU (`preprocessing`, `keypointDetection`, `keypointDescriptor`, `keypointMatching`); Stages 5–6 temporarily run on V0 CPU helpers until ported step by step.
+**Porting Status:** Stages 1–5 ported to GPU (`preprocessing`, `keypointDetection`, `keypointDescriptor`, `keypointMatching`, `estimateHomography`); Stage 6 temporarily runs on V0 CPU helper until ported next.
 
 ---
 
@@ -47,14 +47,21 @@
   - Each thread compares its 256-bit left descriptor against all `num_right` descriptors in global memory using `__popc(desc_left[i].data[k] ^ desc_right[j].data[k])`, tracks `d1` and `d2`, applies Lowe's ratio test (`d1 < ratio_thresh * d2`), and compacts matches via `atomicAdd`.
   - `thrust::sort` orders output matches deterministically by `idx_a` so Stage 5 RANSAC draws remain reproducible across runs.
 
-#### Stage 5: Homography Estimation (`RANSAC + 4-Point DLT`) — [Pending]
+#### Stage 5: Homography Estimation (`RANSAC + 4-Point DLT`) — [DONE]
+- **Source:** [`src/v1/homography.cu`](../src/v1/homography.cu) (`ransacKernel`, `selectBestKernel`, `v1::estimateHomography`)
+- **Grid / Block Configuration:**
+  - `ransacKernel`: 1D Thread Block `(256)`, Grid `((2000 + 255) / 256)` = 8 blocks — 1 thread per RANSAC iteration (2000 iterations).
+  - `selectBestKernel`: 1 Block of `256` threads using shared-memory parallel reduction to pick the hypothesis with maximum `inlier_counts` (tie-breaking on smaller iteration index).
+- **Implementation Notes (Global Memory Baseline):**
+  - Pre-generated `2000 x 4` random sample indices via `mt19937(random_seed)` match V0's exact hypotheses. Each thread solves the 8x9 Gaussian elimination system in `double` (`solveHomography4Points`) and counts inliers across `d_matches` (`countInliers`).
+
 #### Stage 6: Warping & Blending (`Inverse Warping + Bilinear + Linear Feathering`) — [Pending]
 
 ---
 
-### 5.2 Correctness Verification (V1 Stage 1–4 GPU vs V0 Sequential)
+### 5.2 Correctness Verification (V1 Stage 1–5 GPU vs V0 Sequential)
 
-| Dataset Pair | Metric | V0 (CPU) | V1 (Stage 1–4 GPU) | Match vs V1 Stage 3? |
+| Dataset Pair | Metric | V0 (CPU) | V1 (Stage 1–5 GPU) | Match vs V1 Stage 4? |
 | :--- | :--- | :---: | :---: | :---: |
 | `site3_indoor/720p` | Keypoints (L / R) | 85 / 102 | 85 / 103 | Exact |
 | `site3_indoor/720p` | Matches / Inliers | 60 / 57 (95.00%) | 58 / 55 (94.83%) | Exact |
@@ -64,19 +71,19 @@
 | `site1_outdoor/1080p` | Matches / Inliers | 278 / 230 (82.73%) | 277 / 220 (79.42%) | Exact (11.533 px) |
 | `site1_outdoor/4k` | Matches / Inliers | 152 / 74 (48.68%) | 152 / 68 (44.74%) | Exact (53.530 px) |
 
-Moving Stage 4 (`matchKernel`) onto GPU produced **100% identical** matches, inliers, homography matrices, and corner transfer deviations compared to CPU `keypointMatching`.
+Moving Stage 5 (`ransacKernel` + `selectBestKernel`) onto GPU produced **100% identical** inliers, homography matrices, and corner transfer deviations compared to CPU `estimateHomography`.
 
 ---
 
-### 5.3 Performance & Speedup (Stages 1–4 Checkpoint on `site1_outdoor`)
+### 5.3 Performance & Speedup (Stages 1–5 Checkpoint on `site1_outdoor`)
 
-| Resolution | V0 Stage 4 Avg (ms) | V1 Stage 4 GPU Avg (ms) | Stage 4 Speedup | Transfer Avg (ms) | V0 Total (ms) | V1 Partial Total (ms) | Partial Speedup |
+| Resolution | V0 Stage 5 Avg (ms) | V1 Stage 5 GPU Avg (ms) | Stage 5 Speedup | Transfer Avg (ms) | V0 Total (ms) | V1 Partial Total (ms) | Partial Speedup |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **720p** (`1280x720`) | 40.458 | **0.297** | **136.22x** | 1.301 | 269.855 | 76.701 | **3.52x** |
-| **1080p** (`1920x1080`) | 69.998 | **0.958** | **73.07x** | 1.771 | 597.073 | 129.891 | **4.60x** |
-| **4K** (`3840x2160`) | 68.818 | **0.502** | **137.09x** | 7.304 | 2023.472 | 525.731 | **3.85x** |
+| **720p** (`1280x720`) | 4.081 | **1.297** | **3.15x** | 2.023 | 269.855 | 64.692 | **4.17x** |
+| **1080p** (`1920x1080`) | 3.730 | **1.171** | **3.19x** | 1.919 | 597.073 | 123.674 | **4.83x** |
+| **4K** (`3840x2160`) | 2.147 | **0.671** | **3.20x** | 7.685 | 2023.472 | 510.225 | **3.97x** |
 
-*Note: Remaining CPU Stages 5 & 6 (`Warping` alone takes `501.09 ms`, `95.3%` at 4K) now dominate execution time.*
+*Note: Stages 1–5 combined take under `14 ms` even at 4K, leaving CPU Stage 6 Warping (`488.77 ms`, `95.8%`) as the sole remaining CPU stage before V1 is 100% on GPU.*
 
 ### 5.4 Nsight Systems (`nsys`) Observation (Stages 1–3 @ 4K)
 Running `nsys profile --trace=cuda --stats=true ./stitch ... --version 1 --runs 5` on `4K` shows:

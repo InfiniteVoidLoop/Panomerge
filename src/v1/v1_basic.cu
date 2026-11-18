@@ -3,20 +3,22 @@
 // Author:      Dang Vo Hong Phuc (InfiniteVoidLoop)
 // Created:     2026-11-18
 // Description: Version 1 (Basic CUDA) pipeline orchestrator.
-//              Currently ported: Stages 1-4 (Preprocessing, Keypoint Detection,
-//                                BRIEF Description, Feature Matching).
-//              Stages 5-6 temporarily invoke V0 CPU helpers until ported step by step.
+//              Currently ported: Stages 1-5 (Preprocessing, Keypoint Detection,
+//                                BRIEF Description, Feature Matching, Homography RANSAC).
+//              Stage 6 temporarily invokes V0 CPU helper until ported next.
 // ============================================================================
 
 #include <cuda_runtime.h>
 
 #include <algorithm>
+#include <random>
 #include <vector>
 
 #include "brief.cuh"
 #include "common.h"
 #include "cuda_utils.cuh"
 #include "fast_9.cuh"
+#include "homography.cuh"
 #include "matching.cuh"
 #include "preprocessing.cuh"
 #include "versions.h"
@@ -46,6 +48,7 @@ Image run_v1_basic(const Image& left, const Image& right, const ConfigParams& pa
 
     int max_candidates = max_pixels;
     int max_kept = params.max_keypoints;
+    int num_iters = params.ransac_iterations;
 
     // Allocate device memory (excluded from stage kernel timing)
     uint8_t *d_rgb_left = nullptr, *d_rgb_right = nullptr;
@@ -64,6 +67,12 @@ Image run_v1_basic(const Image& left, const Image& right, const ConfigParams& pa
 
     Match* d_matches = nullptr;
     int* d_num_matches = nullptr;
+
+    int* d_samples = nullptr;
+    Homography* d_cand_H = nullptr;
+    int* d_inlier_counts = nullptr;
+    Homography* d_best_H = nullptr;
+    int* d_best_inliers = nullptr;
 
     CHECK_CUDA(cudaMalloc(&d_rgb_left, left_rgb_bytes));
     CHECK_CUDA(cudaMalloc(&d_rgb_right, right_rgb_bytes));
@@ -84,6 +93,12 @@ Image run_v1_basic(const Image& left, const Image& right, const ConfigParams& pa
 
     CHECK_CUDA(cudaMalloc(&d_matches, max_kept * sizeof(Match)));
     CHECK_CUDA(cudaMalloc(&d_num_matches, sizeof(int)));
+
+    CHECK_CUDA(cudaMalloc(&d_samples, num_iters * 4 * sizeof(int)));
+    CHECK_CUDA(cudaMalloc(&d_cand_H, num_iters * sizeof(Homography)));
+    CHECK_CUDA(cudaMalloc(&d_inlier_counts, num_iters * sizeof(int)));
+    CHECK_CUDA(cudaMalloc(&d_best_H, sizeof(Homography)));
+    CHECK_CUDA(cudaMalloc(&d_best_inliers, sizeof(int)));
 
     // H2D transfers
     gpu_timer.Start();
@@ -131,24 +146,33 @@ Image run_v1_basic(const Image& left, const Image& right, const ConfigParams& pa
     timing.matching_ms = gpu_timer.Elapsed();
     timing.num_matches = num_matches;
 
-    // Temporary D2H copy of keypoints & matches while Stages 5-6 are still on CPU
-    vector<Keypoint> kp_left(min(num_kp_left, max_kept));
-    vector<Keypoint> kp_right(min(num_kp_right, max_kept));
-    vector<Match> matches(num_matches);
+    // Generate deterministic RANSAC sample indices matching V0 (mt19937 with random_seed)
+    if (num_matches >= 4) {
+        vector<int> h_samples(num_iters * 4);
+        mt19937 rng(params.random_seed);
+        uniform_int_distribution<int> dist(0, num_matches - 1);
+        for (int i = 0; i < num_iters * 4; ++i) {
+            h_samples[i] = dist(rng);
+        }
+        gpu_timer.Start();
+        CHECK_CUDA(cudaMemcpy(d_samples, h_samples.data(), num_iters * 4 * sizeof(int),
+                              cudaMemcpyHostToDevice));
+        gpu_timer.Stop();
+        timing.transfer_ms += gpu_timer.Elapsed();
+    }
 
+    // Stage 5 (GPU): Homography Estimation (RANSAC + 4-Point DLT)
     gpu_timer.Start();
-    if (num_kp_left > 0) {
-        CHECK_CUDA(cudaMemcpy(kp_left.data(), d_kp_left, num_kp_left * sizeof(Keypoint),
-                              cudaMemcpyDeviceToHost));
-    }
-    if (num_kp_right > 0) {
-        CHECK_CUDA(cudaMemcpy(kp_right.data(), d_kp_right, num_kp_right * sizeof(Keypoint),
-                              cudaMemcpyDeviceToHost));
-    }
-    if (num_matches > 0) {
-        CHECK_CUDA(cudaMemcpy(matches.data(), d_matches, num_matches * sizeof(Match),
-                              cudaMemcpyDeviceToHost));
-    }
+    v1::estimateHomography(d_kp_left, d_kp_right, d_matches, num_matches, d_samples, num_iters,
+                           params.ransac_inlier_thresh, d_cand_H, d_inlier_counts, d_best_H,
+                           d_best_inliers);
+    gpu_timer.Stop();
+    timing.homography_ms = gpu_timer.Elapsed();
+
+    // D2H copy of estimated Homography & inlier count
+    gpu_timer.Start();
+    CHECK_CUDA(cudaMemcpy(&out_H, d_best_H, sizeof(Homography), cudaMemcpyDeviceToHost));
+    CHECK_CUDA(cudaMemcpy(&timing.num_inliers, d_best_inliers, sizeof(int), cudaMemcpyDeviceToHost));
     gpu_timer.Stop();
     timing.transfer_ms += gpu_timer.Elapsed();
 
@@ -168,12 +192,11 @@ Image run_v1_basic(const Image& left, const Image& right, const ConfigParams& pa
     CHECK_CUDA(cudaFree(d_desc_right));
     CHECK_CUDA(cudaFree(d_matches));
     CHECK_CUDA(cudaFree(d_num_matches));
-
-    // Stage 5 (Temporary CPU fallback until Stage 5 GPU kernel is ported)
-    cpu_timer.Start();
-    out_H = estimateHomography(kp_left, kp_right, matches, params, timing.num_inliers);
-    cpu_timer.Stop();
-    timing.homography_ms = cpu_timer.Elapsed();
+    CHECK_CUDA(cudaFree(d_samples));
+    CHECK_CUDA(cudaFree(d_cand_H));
+    CHECK_CUDA(cudaFree(d_inlier_counts));
+    CHECK_CUDA(cudaFree(d_best_H));
+    CHECK_CUDA(cudaFree(d_best_inliers));
 
     // Stage 6 (Temporary CPU fallback until Stage 6 GPU kernel is ported)
     cpu_timer.Start();

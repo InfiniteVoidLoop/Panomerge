@@ -25,7 +25,8 @@ SRCS      := src/main.cu \
              src/v1/preprocessing.cu \
              src/v1/fast_9.cu \
              src/v1/brief.cu \
-             src/v1/matching.cu
+             src/v1/matching.cu \
+             src/v1/homography.cu
 OBJS      := $(patsubst src/%,build/%.o,$(basename $(SRCS)))
 HDRS      := $(wildcard src/*.h src/*.cuh src/v0/*.h src/v1/*.cuh)
 
