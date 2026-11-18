@@ -225,11 +225,10 @@ void bilinear(const Image& img, double x, double y, uint8_t out_rgb[3]) {
 
 Image warpAndBlend(const Image& left, const Image& right, const Homography& H) {
     // NOTE: Project corners of the right image to find the bounding box
-    double corners_r[4][2] = {
-        {0.0, 0.0},
-        {0.0, right.width - 1.0},
-        {right.height - 1.0, 0.0},
-        {right.height - 1.0, right.width - 1.0}};
+    double corners_r[4][2] = {{0.0, 0.0},
+                              {0.0, right.width - 1.0},
+                              {right.height - 1.0, 0.0},
+                              {right.height - 1.0, right.width - 1.0}};
 
     double min_x = 0.0, max_x = left.height - 1.0;
     double min_y = 0.0, max_y = left.width - 1.0;

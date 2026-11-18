@@ -8,16 +8,11 @@
 #ifndef VERSIONS_H
 #define VERSIONS_H
 
-#include <vector>
-
 #include "common.h"
 
 Image run_v0_sequential(const Image& left, const Image& right, const ConfigParams& params,
                         Homography& out_H, TimeProcessing& timing);
 Image run_v1_basic(const Image& left, const Image& right, const ConfigParams& params,
                    Homography& out_H, TimeProcessing& timing);
-
-// Temporary V0 stage declaration used during incremental V1 GPU porting
-Image warpAndBlend(const Image& left, const Image& right, const Homography& H);
 
 #endif

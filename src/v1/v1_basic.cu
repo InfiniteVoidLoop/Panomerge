@@ -2,10 +2,7 @@
 // File:        v1_basic.cu
 // Author:      Dang Vo Hong Phuc (InfiniteVoidLoop)
 // Created:     2026-11-18
-// Description: Version 1 (Basic CUDA) pipeline orchestrator.
-//              Currently ported: Stages 1-5 (Preprocessing, Keypoint Detection,
-//                                BRIEF Description, Feature Matching, Homography RANSAC).
-//              Stage 6 temporarily invokes V0 CPU helper until ported next.
+// Description: Version 1 (Basic CUDA) full 6-stage GPU pipeline orchestrator.
 // ============================================================================
 
 #include <cuda_runtime.h>
@@ -22,13 +19,13 @@
 #include "matching.cuh"
 #include "preprocessing.cuh"
 #include "versions.h"
+#include "warp_blend.cuh"
 
 using namespace std;
 
 Image run_v1_basic(const Image& left, const Image& right, const ConfigParams& params,
                    Homography& out_H, TimeProcessing& timing) {
     GpuTimer gpu_timer;
-    CpuTimer cpu_timer;
 
     size_t left_pixels = (size_t)left.width * left.height;
     size_t right_pixels = (size_t)right.width * right.height;
@@ -176,6 +173,36 @@ Image run_v1_basic(const Image& left, const Image& right, const ConfigParams& pa
     gpu_timer.Stop();
     timing.transfer_ms += gpu_timer.Elapsed();
 
+    // Stage 6 (GPU): Warping & Blending (Inverse Warping + Bilinear + Linear Feathering)
+    Homography H_inv;
+    Image panorama;
+    if (!v1::invertHomography(out_H, H_inv)) {
+        timing.warping_ms = 0.0;
+        panorama = left;
+    } else {
+        int out_w = 0, out_h = 0, offset_x = 0, offset_y = 0;
+        v1::computeOutputBounds(left.width, left.height, right.width, right.height, out_H, out_w,
+                                out_h, offset_x, offset_y);
+
+        size_t out_bytes = (size_t)out_w * out_h * 3 * sizeof(uint8_t);
+        uint8_t* d_panorama = nullptr;
+        CHECK_CUDA(cudaMalloc(&d_panorama, out_bytes));
+
+        gpu_timer.Start();
+        v1::warpAndBlend(d_rgb_left, left.width, left.height, d_rgb_right, right.width,
+                         right.height, d_panorama, out_w, out_h, offset_x, offset_y, H_inv);
+        gpu_timer.Stop();
+        timing.warping_ms = gpu_timer.Elapsed();
+
+        panorama = Image(out_w, out_h, 3);
+        gpu_timer.Start();
+        CHECK_CUDA(cudaMemcpy(panorama.data, d_panorama, out_bytes, cudaMemcpyDeviceToHost));
+        gpu_timer.Stop();
+        timing.transfer_ms += gpu_timer.Elapsed();
+
+        CHECK_CUDA(cudaFree(d_panorama));
+    }
+
     CHECK_CUDA(cudaFree(d_rgb_left));
     CHECK_CUDA(cudaFree(d_rgb_right));
     CHECK_CUDA(cudaFree(d_gray_tmp_left));
@@ -197,12 +224,6 @@ Image run_v1_basic(const Image& left, const Image& right, const ConfigParams& pa
     CHECK_CUDA(cudaFree(d_inlier_counts));
     CHECK_CUDA(cudaFree(d_best_H));
     CHECK_CUDA(cudaFree(d_best_inliers));
-
-    // Stage 6 (Temporary CPU fallback until Stage 6 GPU kernel is ported)
-    cpu_timer.Start();
-    Image panorama = warpAndBlend(left, right, out_H);
-    cpu_timer.Stop();
-    timing.warping_ms = cpu_timer.Elapsed();
 
     return panorama;
 }
