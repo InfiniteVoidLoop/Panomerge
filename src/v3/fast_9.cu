@@ -120,52 +120,33 @@ __global__ void fastCornerKernel(const uint8_t* __restrict__ gray, float* __rest
     score_map[x * width + y] = score;
 }
 
-// Block (16, 16) + halo up to radius 2 => max tile 20x20 (+1 padding to avoid bank conflicts)
+// Sparse kernel (>98% pixels have score <= 0): early-exit before neighborhood reads
 __global__ void nmsKernel(const float* __restrict__ score_map, int width, int height,
                           int nms_window, Keypoint* __restrict__ candidates, int* num_candidates,
                           int max_candidates) {
-    __shared__ float s_scores[20][21];
-
-    int radius = min(nms_window / 2, 2);
-    int tile_w = blockDim.x + 2 * radius;
-    int tile_h = blockDim.y + 2 * radius;
-    int tile_size = tile_w * tile_h;
-
-    int tile_row0 = blockIdx.y * blockDim.y - radius;
-    int tile_col0 = blockIdx.x * blockDim.x - radius;
-    int tid = threadIdx.y * blockDim.x + threadIdx.x;
-    int num_threads = blockDim.x * blockDim.y;
-
-    for (int i = tid; i < tile_size; i += num_threads) {
-        int ty = i / tile_w;
-        int tx = i % tile_w;
-        int gx = tile_row0 + ty;
-        int gy = tile_col0 + tx;
-        s_scores[ty][tx] =
-            (gx >= 0 && gx < height && gy >= 0 && gy < width) ? score_map[gx * width + gy] : 0.0f;
-    }
-    __syncthreads();
-
     int y = blockIdx.x * blockDim.x + threadIdx.x;
     int x = blockIdx.y * blockDim.y + threadIdx.y;
     if (x >= height || y >= width) {
         return;
     }
 
-    int sx = threadIdx.y + radius;
-    int sy = threadIdx.x + radius;
-    float center_score = s_scores[sx][sy];
+    float center_score = score_map[x * width + y];
     if (center_score <= 0.0f) {
         return;
     }
 
+    int radius = nms_window / 2;
     for (int dx = -radius; dx <= radius; ++dx) {
         for (int dy = -radius; dy <= radius; ++dy) {
             if (dx == 0 && dy == 0) {
                 continue;
             }
-            if (s_scores[sx + dx][sy + dy] >= center_score) {
-                return;
+            int nx = x + dx;
+            int ny = y + dy;
+            if (nx >= 0 && nx < height && ny >= 0 && ny < width) {
+                if (score_map[nx * width + ny] >= center_score) {
+                    return;
+                }
             }
         }
     }
