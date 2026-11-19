@@ -17,7 +17,7 @@ SRCS      := src/main.cu \
              src/opencv.cpp \
              src/stb_impl.cpp \
              src/v0/v0_sequential.cpp \
-             src/v0/convolution.cpp \
+             src/v0/preprocessing.cpp \
              src/v0/fast_9.cpp \
              src/v0/brief.cpp \
              src/v0/homography.cpp \
