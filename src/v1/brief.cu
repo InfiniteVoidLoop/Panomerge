@@ -5,14 +5,13 @@
 // Description: V1 CUDA implementation of Stage 3 256-bit Rotated BRIEF descriptor.
 // ============================================================================
 
-#include "brief.cuh"
-
 #include <cuda_runtime.h>
 
 #include <algorithm>
 #include <cmath>
 #include <random>
 
+#include "brief.cuh"
 #include "cuda_utils.cuh"
 
 using namespace std;
@@ -87,9 +86,8 @@ __global__ void getDescriptorKernel(const uint8_t* gray, const Keypoint* keypoin
     }
 }
 
-void keypointDescriptor(const uint8_t* d_gray, const Keypoint* d_keypoints, int num_kp,
-                        int width, int height, const BriefPair* d_patterns,
-                        BinaryDescriptor* d_descriptors) {
+void keypointDescriptor(const uint8_t* d_gray, const Keypoint* d_keypoints, int num_kp, int width,
+                        int height, const BriefPair* d_patterns, BinaryDescriptor* d_descriptors) {
     if (num_kp <= 0) {
         return;
     }

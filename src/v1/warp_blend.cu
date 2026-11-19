@@ -33,10 +33,8 @@ __device__ void bilinear(const uint8_t* img, int width, int height, double x, do
     int idx11 = (x1 * width + y1) * 3;
 
     for (int c = 0; c < 3; ++c) {
-        double val = (1.0 - wx) * (1.0 - wy) * img[idx00 + c] +
-                     (1.0 - wx) * wy * img[idx01 + c] +
-                     wx * (1.0 - wy) * img[idx10 + c] +
-                     wx * wy * img[idx11 + c];
+        double val = (1.0 - wx) * (1.0 - wy) * img[idx00 + c] + (1.0 - wx) * wy * img[idx01 + c] +
+                     wx * (1.0 - wy) * img[idx10 + c] + wx * wy * img[idx11 + c];
         if (val < 0.0) {
             val = 0.0;
         } else if (val > 255.0) {
@@ -105,10 +103,8 @@ __global__ void warpBlendKernel(const uint8_t* left, int left_w, int left_h, con
 
 void computeOutputBounds(int left_w, int left_h, int right_w, int right_h, const Homography& H,
                          int& out_w, int& out_h, int& offset_x, int& offset_y) {
-    double corners_r[4][2] = {{0.0, 0.0},
-                              {0.0, right_w - 1.0},
-                              {right_h - 1.0, 0.0},
-                              {right_h - 1.0, right_w - 1.0}};
+    double corners_r[4][2] = {
+        {0.0, 0.0}, {0.0, right_w - 1.0}, {right_h - 1.0, 0.0}, {right_h - 1.0, right_w - 1.0}};
 
     double min_x = 0.0, max_x = left_h - 1.0;
     double min_y = 0.0, max_y = left_w - 1.0;
@@ -137,8 +133,8 @@ void computeOutputBounds(int left_w, int left_h, int right_w, int right_h, const
 }
 
 void warpAndBlend(const uint8_t* d_left, int left_w, int left_h, const uint8_t* d_right,
-                  int right_w, int right_h, uint8_t* d_panorama, int out_w, int out_h,
-                  int offset_x, int offset_y, const Homography& H_inv) {
+                  int right_w, int right_h, uint8_t* d_panorama, int out_w, int out_h, int offset_x,
+                  int offset_y, const Homography& H_inv) {
     dim3 block(16, 16);
     dim3 grid((out_w + block.x - 1) / block.x, (out_h + block.y - 1) / block.y);
 
