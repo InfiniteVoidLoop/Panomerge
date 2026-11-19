@@ -8,46 +8,108 @@
 #ifndef COMMON_H
 #define COMMON_H
 
+#include <cuda_runtime.h>
+
 #include <algorithm>
 #include <cstdint>
 #include <stdexcept>
 
 using namespace std;
 
-// NOTE: Image data structure
+// NOTE: Image data structure (supports pageable or CUDA pinned host memory)
 struct Image {
     int width{0}, height{0}, channels{0};
     uint8_t* data{nullptr};
+    bool is_pinned{false};
 
     Image() = default;
 
-    Image(int w, int h, int c) : width(w), height(h), channels(c) {
+    Image(int w, int h, int c, bool pinned = false)
+        : width(w), height(h), channels(c), is_pinned(pinned) {
         if (c != 1 && c != 3) {
             throw invalid_argument("Channels must be 1 or 3");
         }
-        data = new uint8_t[w * h * c]();
+        size_t bytes = (size_t)w * h * c;
+        if (is_pinned) {
+            if (cudaMallocHost(&data, bytes) != cudaSuccess) {
+                throw runtime_error("cudaMallocHost failed");
+            }
+        } else {
+            data = new uint8_t[bytes]();
+        }
     }
 
-    Image(const Image& other) : width(other.width), height(other.height), channels(other.channels) {
+    Image(const Image& other)
+        : width(other.width), height(other.height), channels(other.channels), is_pinned(false) {
         if (other.data) {
-            data = new uint8_t[width * height * channels];
-            copy(other.data, other.data + width * height * channels, data);
+            size_t bytes = (size_t)width * height * channels;
+            data = new uint8_t[bytes];
+            copy(other.data, other.data + bytes, data);
         }
     }
 
     Image& operator=(const Image& other) {
         if (this != &other) {
-            delete[] data;
+            release();
             width = other.width;
             height = other.height;
             channels = other.channels;
-            data = new uint8_t[width * height * channels];
-            copy(other.data, other.data + width * height * channels, data);
+            is_pinned = false;
+            if (other.data) {
+                size_t bytes = (size_t)width * height * channels;
+                data = new uint8_t[bytes];
+                copy(other.data, other.data + bytes, data);
+            }
         }
         return *this;
     }
 
-    ~Image() { delete[] data; }
+    Image(Image&& other) noexcept
+        : width(other.width),
+          height(other.height),
+          channels(other.channels),
+          data(other.data),
+          is_pinned(other.is_pinned) {
+        other.width = 0;
+        other.height = 0;
+        other.channels = 0;
+        other.data = nullptr;
+        other.is_pinned = false;
+    }
+
+    Image& operator=(Image&& other) noexcept {
+        if (this != &other) {
+            release();
+            width = other.width;
+            height = other.height;
+            channels = other.channels;
+            data = other.data;
+            is_pinned = other.is_pinned;
+            other.width = 0;
+            other.height = 0;
+            other.channels = 0;
+            other.data = nullptr;
+            other.is_pinned = false;
+        }
+        return *this;
+    }
+
+    void release() {
+        if (data) {
+            if (is_pinned) {
+                cudaFreeHost(data);
+            } else {
+                delete[] data;
+            }
+            data = nullptr;
+        }
+        width = 0;
+        height = 0;
+        channels = 0;
+        is_pinned = false;
+    }
+
+    ~Image() { release(); }
 };
 
 // NOTE: Keypoint data structure

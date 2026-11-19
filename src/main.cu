@@ -50,15 +50,15 @@ static void printUsage(const char* prog_name) {
             prog_name);
 }
 
-static bool loadImageRGB(const string& path, Image& out_img) {
+static bool loadImageRGB(const string& path, Image& out_img, bool pinned = false) {
     int w = 0, h = 0, c = 0;
     uint8_t* raw = stbi_load(path.c_str(), &w, &h, &c, 3);
     if (!raw) {
         fprintf(stderr, "Error: Failed to load image '%s'\n", path.c_str());
         return false;
     }
-    out_img = Image(w, h, 3);
-    copy(raw, raw + (w * h * 3), out_img.data);
+    out_img = Image(w, h, 3, pinned);
+    copy(raw, raw + ((size_t)w * h * 3), out_img.data);
     stbi_image_free(raw);
     return true;
 }
@@ -95,8 +95,10 @@ static Image dispatchVersion(int version, const Image& left, const Image& right,
             return run_v0_sequential(left, right, params, out_H, timing);
         case 1:
             return run_v1_basic(left, right, params, out_H, timing);
+        case 2:
+            return run_v2_optimized(left, right, params, out_H, timing);
         default:
-            fprintf(stderr, "Error: Unsupported version %d (supported: 0, 1)\n", version);
+            fprintf(stderr, "Error: Unsupported version %d (supported: 0, 1, 2)\n", version);
             exit(EXIT_FAILURE);
     }
 }
@@ -130,9 +132,11 @@ int main(int argc, char** argv) {
     printGpuInfo();
     printf("===========================================================================\n");
 
-    // Load input images (excluded from pipeline timing)
+    // Load input images (directly into pinned memory for V2+)
+    bool use_pinned = (version >= 2);
     Image left_img, right_img;
-    if (!loadImageRGB(left_path, left_img) || !loadImageRGB(right_path, right_img)) {
+    if (!loadImageRGB(left_path, left_img, use_pinned) ||
+        !loadImageRGB(right_path, right_img, use_pinned)) {
         return EXIT_FAILURE;
     }
     printf("Left Image : %s (%d x %d)\n", left_path.c_str(), left_img.width, left_img.height);
