@@ -13,14 +13,13 @@
 #include <algorithm>
 #include <cmath>
 
-#include "fast_9.cuh"
 #include "cuda_utils.cuh"
+#include "fast_9.cuh"
 
 using namespace std;
 
 namespace v1 {
 
-// NOTE: In this codebase, x is row (0..height-1) and y is col (0..width-1).
 __global__ void fastCornerKernel(const uint8_t* gray, float* score_map, int width, int height,
                                  int threshold) {
     int y = blockIdx.x * blockDim.x + threadIdx.x;
@@ -34,12 +33,9 @@ __global__ void fastCornerKernel(const uint8_t* gray, float* score_map, int widt
         return;
     }
 
-    const int offsets[16][2] = {
-        {-3, 0},  {-3, 1},  {-2, 2},  {-1, 3},
-        {0, 3},   {1, 3},   {2, 2},   {3, 1},
-        {3, 0},   {3, -1},  {2, -2},  {1, -3},
-        {0, -3},  {-1, -3}, {-2, -2}, {-3, -1}
-    };
+    const int offsets[16][2] = {{-3, 0}, {-3, 1},  {-2, 2},  {-1, 3}, {0, 3},  {1, 3},
+                                {2, 2},  {3, 1},   {3, 0},   {3, -1}, {2, -2}, {1, -3},
+                                {0, -3}, {-1, -3}, {-2, -2}, {-3, -1}};
 
     int center_val = gray[x * width + y];
     int high_thresh = center_val + threshold;
@@ -125,8 +121,8 @@ __global__ void nmsKernel(const float* score_map, int width, int height, int nms
     }
 }
 
-__global__ void orientationKernel(const uint8_t* gray, Keypoint* keypoints, int num_kept,
-                                  int width, int height, int patch_size) {
+__global__ void orientationKernel(const uint8_t* gray, Keypoint* keypoints, int num_kept, int width,
+                                  int height, int patch_size) {
     int idx = blockIdx.x * blockDim.x + threadIdx.x;
     if (idx >= num_kept) {
         return;
