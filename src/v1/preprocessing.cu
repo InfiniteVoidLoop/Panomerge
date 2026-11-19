@@ -5,13 +5,12 @@
 // Description: V1 CUDA implementation of Stage 1 Preprocessing on global memory.
 // ============================================================================
 
-#include "preprocessing.cuh"
-
 #include <cuda_runtime.h>
 
 #include <algorithm>
 
 #include "cuda_utils.cuh"
+#include "preprocessing.cuh"
 
 using namespace std;
 
@@ -62,8 +61,8 @@ __global__ void boxBlurKernel(const uint8_t* gray, uint8_t* blurred, int width, 
     blurred[py * width + px] = sum;
 }
 
-void preprocessing(const uint8_t* d_rgb, uint8_t* d_gray, uint8_t* d_blurred, int width,
-                   int height, const float* d_kernel, int filter_width) {
+void preprocessing(const uint8_t* d_rgb, uint8_t* d_gray, uint8_t* d_blurred, int width, int height,
+                   const float* d_kernel, int filter_width) {
     dim3 block(16, 16);
     dim3 grid((width + block.x - 1) / block.x, (height + block.y - 1) / block.y);
 

@@ -5,7 +5,13 @@ CompileFlags:
     - -l*
   Add:
     - -resource-dir=/usr/lib/clang/22
+    - -I.
+    - -I..
     - -Isrc
+    - -I/usr/include/opencv5
+    - -I/usr/include/opencv4
+    - -I/usr/include/cccl
+    - -I/opt/cuda/include
 
 ---
 If:
@@ -15,8 +21,22 @@ CompileFlags:
     - -x
     - cuda
     - --cuda-gpu-arch=*
+    - -fcuda*
   Add:
     - -x
     - c++
-    - -I/opt/cuda/include
+    - -std=c++17
+
+---
+If:
+  PathMatch: .*\.(cu|cuh)$
+CompileFlags:
+  Add:
+    - -x
+    - cuda
+    - --cuda-path=/opt/cuda
+    - --cuda-gpu-arch=sm_75
+    - --no-cuda-version-check
+    - -Wno-unknown-cuda-config
+    - -Wno-cuda-host-device-target-attribute
     - -std=c++17
