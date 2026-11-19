@@ -97,8 +97,10 @@ static Image dispatchVersion(int version, const Image& left, const Image& right,
             return run_v1_basic(left, right, params, out_H, timing);
         case 2:
             return run_v2_optimized(left, right, params, out_H, timing);
+        case 3:
+            return run_v3_optimized(left, right, params, out_H, timing);
         default:
-            fprintf(stderr, "Error: Unsupported version %d (supported: 0, 1, 2)\n", version);
+            fprintf(stderr, "Error: Unsupported version %d (supported: 0, 1, 2, 3)\n", version);
             exit(EXIT_FAILURE);
     }
 }
