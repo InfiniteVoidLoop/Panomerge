@@ -4,7 +4,7 @@ CompileFlags:
     - -L*
     - -l*
   Add:
-    - -resource-dir=/usr/lib/clang/22
+    - -resource-dir=/usr/lib/clang/23
     - -I.
     - -I..
     - -Isrc
