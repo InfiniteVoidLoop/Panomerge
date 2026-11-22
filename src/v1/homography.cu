@@ -6,6 +6,7 @@
 // ============================================================================
 
 #include <cuda_runtime.h>
+#include <curand_kernel.h>
 
 #include <cmath>
 
@@ -99,17 +100,19 @@ __device__ int countInliers(const Homography& H, const Keypoint* kp_left, const 
 }
 
 __global__ void ransacKernel(const Keypoint* kp_left, const Keypoint* kp_right,
-                             const Match* matches, int num_matches, const int* samples,
-                             int num_iters, float inlier_thresh, Homography* cand_H,
-                             int* inlier_counts) {
+                             const Match* matches, int num_matches, uint32_t seed, int num_iters,
+                             float inlier_thresh, Homography* cand_H, int* inlier_counts) {
     int iter = blockIdx.x * blockDim.x + threadIdx.x;
-    if (iter >= num_iters) {
+    if (iter >= num_iters || num_matches < 4) {
         return;
     }
 
+    curandStatePhilox4_32_10_t state;
+    curand_init(seed, iter, 0, &state);
+
     Keypoint sample_left[4], sample_right[4];
     for (int k = 0; k < 4; ++k) {
-        int idx = samples[iter * 4 + k];
+        int idx = curand(&state) % num_matches;
         sample_left[k] = kp_left[matches[idx].idx_a];
         sample_right[k] = kp_right[matches[idx].idx_b];
     }
@@ -172,9 +175,9 @@ __global__ void selectBestKernel(const Homography* cand_H, const int* inlier_cou
 }
 
 void estimateHomography(const Keypoint* d_kp_left, const Keypoint* d_kp_right,
-                        const Match* d_matches, int num_matches, const int* d_samples,
-                        int num_iters, float inlier_thresh, Homography* d_cand_H,
-                        int* d_inlier_counts, Homography* d_best_H, int* d_best_inliers) {
+                        const Match* d_matches, int num_matches, uint32_t seed, int num_iters,
+                        float inlier_thresh, Homography* d_cand_H, int* d_inlier_counts,
+                        Homography* d_best_H, int* d_best_inliers) {
     if (num_matches < 4 || num_iters <= 0) {
         CHECK_CUDA(cudaMemset(d_best_inliers, 0, sizeof(int)));
         Homography identity;
@@ -184,8 +187,8 @@ void estimateHomography(const Keypoint* d_kp_left, const Keypoint* d_kp_right,
 
     int block = 256;
     int grid = (num_iters + block - 1) / block;
-    ransacKernel<<<grid, block>>>(d_kp_left, d_kp_right, d_matches, num_matches, d_samples,
-                                  num_iters, inlier_thresh, d_cand_H, d_inlier_counts);
+    ransacKernel<<<grid, block>>>(d_kp_left, d_kp_right, d_matches, num_matches, seed, num_iters,
+                                  inlier_thresh, d_cand_H, d_inlier_counts);
     CHECK_CUDA(cudaGetLastError());
 
     selectBestKernel<<<1, 256>>>(d_cand_H, d_inlier_counts, num_iters, d_best_H, d_best_inliers);

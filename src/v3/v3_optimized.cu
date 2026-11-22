@@ -12,7 +12,6 @@
 
 #include <algorithm>
 #include <cstring>
-#include <random>
 #include <vector>
 
 #include "common.h"
@@ -51,16 +50,13 @@ Image run_v3_optimized(const Image& left, const Image& right, const ConfigParams
     int max_candidates = max_pixels;
     int max_kept = params.max_keypoints;
     int num_iters = params.ransac_iterations;
-    size_t sample_bytes = (size_t)num_iters * 4 * sizeof(int);
 
     // Pinned host buffers (inherited from V2)
     BriefPair* h_patterns = nullptr;
-    int* h_samples = nullptr;
     Homography* h_best_H = nullptr;
     int* h_best_inliers = nullptr;
 
     CHECK_CUDA(cudaMallocHost(&h_patterns, pattern_bytes));
-    CHECK_CUDA(cudaMallocHost(&h_samples, sample_bytes));
     CHECK_CUDA(cudaMallocHost(&h_best_H, sizeof(Homography)));
     CHECK_CUDA(cudaMallocHost(&h_best_inliers, sizeof(int)));
     memcpy(h_patterns, h_patterns_vec.data(), pattern_bytes);
@@ -82,7 +78,6 @@ Image run_v3_optimized(const Image& left, const Image& right, const ConfigParams
     Match* d_matches = nullptr;
     int* d_num_matches = nullptr;
 
-    int* d_samples = nullptr;
     Homography* d_cand_H = nullptr;
     int* d_inlier_counts = nullptr;
     Homography* d_best_H = nullptr;
@@ -106,7 +101,6 @@ Image run_v3_optimized(const Image& left, const Image& right, const ConfigParams
     CHECK_CUDA(cudaMalloc(&d_matches, max_kept * sizeof(Match)));
     CHECK_CUDA(cudaMalloc(&d_num_matches, sizeof(int)));
 
-    CHECK_CUDA(cudaMalloc(&d_samples, sample_bytes));
     CHECK_CUDA(cudaMalloc(&d_cand_H, num_iters * sizeof(Homography)));
     CHECK_CUDA(cudaMalloc(&d_inlier_counts, num_iters * sizeof(int)));
     CHECK_CUDA(cudaMalloc(&d_best_H, sizeof(Homography)));
@@ -157,24 +151,11 @@ Image run_v3_optimized(const Image& left, const Image& right, const ConfigParams
     timing.matching_ms = gpu_timer.Elapsed();
     timing.num_matches = num_matches;
 
-    // Deterministic RANSAC sample generation into pinned buffer
-    if (num_matches >= 4) {
-        mt19937 rng(params.random_seed);
-        uniform_int_distribution<int> dist(0, num_matches - 1);
-        for (int i = 0; i < num_iters * 4; ++i) {
-            h_samples[i] = dist(rng);
-        }
-        gpu_timer.Start();
-        CHECK_CUDA(cudaMemcpy(d_samples, h_samples, sample_bytes, cudaMemcpyHostToDevice));
-        gpu_timer.Stop();
-        timing.transfer_ms += gpu_timer.Elapsed();
-    }
-
-    // Stage 5 (GPU): Homography Estimation (RANSAC + 4-Point DLT)
+    // Stage 5 (GPU): Homography Estimation (GPU-side RANSAC Sampling + 4-Point DLT)
     gpu_timer.Start();
-    v1::estimateHomography(d_kp_left, d_kp_right, d_matches, num_matches, d_samples, num_iters,
-                           params.ransac_inlier_thresh, d_cand_H, d_inlier_counts, d_best_H,
-                           d_best_inliers);
+    v1::estimateHomography(d_kp_left, d_kp_right, d_matches, num_matches, params.random_seed,
+                           num_iters, params.ransac_inlier_thresh, d_cand_H, d_inlier_counts,
+                           d_best_H, d_best_inliers);
     gpu_timer.Stop();
     timing.homography_ms = gpu_timer.Elapsed();
 
@@ -218,7 +199,6 @@ Image run_v3_optimized(const Image& left, const Image& right, const ConfigParams
     }
 
     CHECK_CUDA(cudaFreeHost(h_patterns));
-    CHECK_CUDA(cudaFreeHost(h_samples));
     CHECK_CUDA(cudaFreeHost(h_best_H));
     CHECK_CUDA(cudaFreeHost(h_best_inliers));
 
@@ -236,7 +216,6 @@ Image run_v3_optimized(const Image& left, const Image& right, const ConfigParams
     CHECK_CUDA(cudaFree(d_match_slots));
     CHECK_CUDA(cudaFree(d_matches));
     CHECK_CUDA(cudaFree(d_num_matches));
-    CHECK_CUDA(cudaFree(d_samples));
     CHECK_CUDA(cudaFree(d_cand_H));
     CHECK_CUDA(cudaFree(d_inlier_counts));
     CHECK_CUDA(cudaFree(d_best_H));

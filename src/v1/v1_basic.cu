@@ -8,7 +8,6 @@
 #include <cuda_runtime.h>
 
 #include <algorithm>
-#include <random>
 #include <vector>
 
 #include "brief.cuh"
@@ -66,7 +65,6 @@ Image run_v1_basic(const Image& left, const Image& right, const ConfigParams& pa
     Match* d_matches = nullptr;
     int* d_num_matches = nullptr;
 
-    int* d_samples = nullptr;
     Homography* d_cand_H = nullptr;
     int* d_inlier_counts = nullptr;
     Homography* d_best_H = nullptr;
@@ -93,7 +91,6 @@ Image run_v1_basic(const Image& left, const Image& right, const ConfigParams& pa
     CHECK_CUDA(cudaMalloc(&d_matches, max_kept * sizeof(Match)));
     CHECK_CUDA(cudaMalloc(&d_num_matches, sizeof(int)));
 
-    CHECK_CUDA(cudaMalloc(&d_samples, num_iters * 4 * sizeof(int)));
     CHECK_CUDA(cudaMalloc(&d_cand_H, num_iters * sizeof(Homography)));
     CHECK_CUDA(cudaMalloc(&d_inlier_counts, num_iters * sizeof(int)));
     CHECK_CUDA(cudaMalloc(&d_best_H, sizeof(Homography)));
@@ -146,26 +143,11 @@ Image run_v1_basic(const Image& left, const Image& right, const ConfigParams& pa
     timing.matching_ms = gpu_timer.Elapsed();
     timing.num_matches = num_matches;
 
-    // Generate deterministic RANSAC sample indices matching V0 (mt19937 with random_seed)
-    if (num_matches >= 4) {
-        vector<int> h_samples(num_iters * 4);
-        mt19937 rng(params.random_seed);
-        uniform_int_distribution<int> dist(0, num_matches - 1);
-        for (int i = 0; i < num_iters * 4; ++i) {
-            h_samples[i] = dist(rng);
-        }
-        gpu_timer.Start();
-        CHECK_CUDA(cudaMemcpy(d_samples, h_samples.data(), num_iters * 4 * sizeof(int),
-                              cudaMemcpyHostToDevice));
-        gpu_timer.Stop();
-        timing.transfer_ms += gpu_timer.Elapsed();
-    }
-
-    // Stage 5 (GPU): Homography Estimation (RANSAC + 4-Point DLT)
+    // Stage 5 (GPU): Homography Estimation (GPU-side RANSAC Sampling + 4-Point DLT)
     gpu_timer.Start();
-    v1::estimateHomography(d_kp_left, d_kp_right, d_matches, num_matches, d_samples, num_iters,
-                           params.ransac_inlier_thresh, d_cand_H, d_inlier_counts, d_best_H,
-                           d_best_inliers);
+    v1::estimateHomography(d_kp_left, d_kp_right, d_matches, num_matches, params.random_seed,
+                           num_iters, params.ransac_inlier_thresh, d_cand_H, d_inlier_counts,
+                           d_best_H, d_best_inliers);
     gpu_timer.Stop();
     timing.homography_ms = gpu_timer.Elapsed();
 
@@ -223,7 +205,6 @@ Image run_v1_basic(const Image& left, const Image& right, const ConfigParams& pa
     CHECK_CUDA(cudaFree(d_match_slots));
     CHECK_CUDA(cudaFree(d_matches));
     CHECK_CUDA(cudaFree(d_num_matches));
-    CHECK_CUDA(cudaFree(d_samples));
     CHECK_CUDA(cudaFree(d_cand_H));
     CHECK_CUDA(cudaFree(d_inlier_counts));
     CHECK_CUDA(cudaFree(d_best_H));

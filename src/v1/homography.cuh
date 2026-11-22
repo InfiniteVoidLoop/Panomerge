@@ -13,9 +13,9 @@
 namespace v1 {
 
 void estimateHomography(const Keypoint* d_kp_left, const Keypoint* d_kp_right,
-                        const Match* d_matches, int num_matches, const int* d_samples,
-                        int num_iters, float inlier_thresh, Homography* d_cand_H,
-                        int* d_inlier_counts, Homography* d_best_H, int* d_best_inliers);
+                        const Match* d_matches, int num_matches, uint32_t seed, int num_iters,
+                        float inlier_thresh, Homography* d_cand_H, int* d_inlier_counts,
+                        Homography* d_best_H, int* d_best_inliers);
 
 bool invertHomography(const Homography& H, Homography& H_inv);
 
