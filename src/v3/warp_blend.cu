@@ -3,8 +3,8 @@
 // Author:      Dang Vo Hong Phuc (InfiniteVoidLoop)
 // Created:     2026-11-19
 // Description: V3 CUDA implementation of Stage 6 Warping & Blending using
-//              __constant__ cache for H_inv, __restrict__ read-only cache,
-//              single reciprocal 1.0/w, and 4x horizontal thread coarsening.
+//              __constant__ cache for H_inv, single reciprocal 1.0/w, and
+//              4x horizontal thread coarsening.
 // ============================================================================
 
 #include <cuda_runtime.h>
@@ -31,7 +31,7 @@ __device__ __forceinline__ double clampByte(double val) {
     return val;
 }
 
-__device__ void bilinear(const uint8_t* __restrict__ img, int width, int height, double x,
+__device__ void bilinear(const uint8_t* img, int width, int height, double x,
                          double y, uint8_t out_rgb[3]) {
     int x0 = floor(x);
     int y0 = floor(y);
@@ -57,9 +57,9 @@ __device__ void bilinear(const uint8_t* __restrict__ img, int width, int height,
     }
 }
 
-__global__ void warpBlendKernel(const uint8_t* __restrict__ left, int left_w, int left_h,
-                                const uint8_t* __restrict__ right, int right_w, int right_h,
-                                uint8_t* __restrict__ panorama, int out_w, int out_h, int offset_x,
+__global__ void warpBlendKernel(const uint8_t* left, int left_w, int left_h,
+                                const uint8_t* right, int right_w, int right_h,
+                                uint8_t* panorama, int out_w, int out_h, int offset_x,
                                 int offset_y) {
     int base_y = (blockIdx.x * blockDim.x + threadIdx.x) * 4;
     int out_x = blockIdx.y * blockDim.y + threadIdx.y;

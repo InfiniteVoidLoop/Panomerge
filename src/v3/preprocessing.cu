@@ -6,13 +6,12 @@
 //              shared memory tile loading for 2D Box Blur with constant weights.
 // ============================================================================
 
-#include "preprocessing.cuh"
-
 #include <cuda_runtime.h>
 
 #include <algorithm>
 
 #include "cuda_utils.cuh"
+#include "preprocessing.cuh"
 
 using namespace std;
 
@@ -21,9 +20,8 @@ namespace v3 {
 __constant__ float c_blur_kernel[49];  // Supports up to 7x7 filter
 
 // Block (16, 16) + halo up to radius 3 => max tile width 22
-__global__ void fusedPreprocessKernel(const uint8_t* __restrict__ rgb,
-                                      uint8_t* __restrict__ blurred, int width, int height,
-                                      int kernel_size) {
+__global__ void preprocessKernel(const uint8_t* rgb, uint8_t* blurred, int width, int height,
+                                 int kernel_size) {
     __shared__ uint8_t s_gray[22][22];
 
     int delta = kernel_size / 2;
@@ -86,7 +84,7 @@ void preprocessing(const uint8_t* d_rgb, uint8_t* d_blurred, int width, int heig
     dim3 block(16, 16);
     dim3 grid((width + block.x - 1) / block.x, (height + block.y - 1) / block.y);
 
-    fusedPreprocessKernel<<<grid, block>>>(d_rgb, d_blurred, width, height, filter_width);
+    preprocessKernel<<<grid, block>>>(d_rgb, d_blurred, width, height, filter_width);
     CHECK_CUDA(cudaGetLastError());
 }
 

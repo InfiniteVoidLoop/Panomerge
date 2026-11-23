@@ -23,7 +23,7 @@ using namespace std;
 namespace v3 {
 
 // Block (16, 16) + radius 3 halo => 22x22 shared grayscale tile
-__global__ void fastCornerKernel(const uint8_t* __restrict__ gray, float* __restrict__ score_map,
+__global__ void fastCornerKernel(const uint8_t* gray, float* score_map,
                                  int width, int height, int threshold) {
     __shared__ uint8_t s_gray[22][22];
 
@@ -121,8 +121,8 @@ __global__ void fastCornerKernel(const uint8_t* __restrict__ gray, float* __rest
 }
 
 // Sparse kernel (>98% pixels have score <= 0): early-exit before neighborhood reads
-__global__ void nmsKernel(const float* __restrict__ score_map, int width, int height,
-                          int nms_window, Keypoint* __restrict__ candidates, int* num_candidates,
+__global__ void nmsKernel(const float* score_map, int width, int height,
+                          int nms_window, Keypoint* candidates, int* num_candidates,
                           int max_candidates) {
     int y = blockIdx.x * blockDim.x + threadIdx.x;
     int x = blockIdx.y * blockDim.y + threadIdx.y;
@@ -160,7 +160,7 @@ __global__ void nmsKernel(const float* __restrict__ score_map, int width, int he
     }
 }
 
-__global__ void orientationKernel(const uint8_t* __restrict__ gray, Keypoint* keypoints,
+__global__ void orientationKernel(const uint8_t* gray, Keypoint* keypoints,
                                   int num_kept, int width, int height, int patch_size) {
     int idx = blockIdx.x * blockDim.x + threadIdx.x;
     if (idx >= num_kept) {
