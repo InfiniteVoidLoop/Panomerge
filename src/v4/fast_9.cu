@@ -209,7 +209,6 @@ void detectCandidatesAsync(const uint8_t* d_gray, float* d_score_map, Keypoint* 
                                                  params.fast_threshold);
     CHECK_CUDA(cudaGetLastError());
 
-    CHECK_CUDA(cudaMemsetAsync(d_num_candidates, 0, sizeof(int), stream));
     nmsKernel<<<grid, block, 0, stream>>>(d_score_map, width, height, params.nms_window,
                                           d_candidates, d_num_candidates, max_candidates);
     CHECK_CUDA(cudaGetLastError());

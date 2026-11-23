@@ -35,7 +35,7 @@ static float eventElapsedMs(cudaEvent_t start, cudaEvent_t stop) {
 
 Image run_v4_optimized(const Image& left, const Image& right, const ConfigParams& params,
                        Homography& out_H, TimeProcessing& timing) {
-    constexpr int NUM_STREAMS = 4;
+    const int NUM_STREAMS = 4;
     GpuTimer gpu_timer;
 
     size_t left_pixels = (size_t)left.width * left.height;
@@ -150,9 +150,11 @@ Image run_v4_optimized(const Image& left, const Image& right, const ConfigParams
     // =========================================================================
     CHECK_CUDA(cudaEventRecord(ev_p1_start, 0));
 
-    // Upload tiny shared constant blur weights once before launching both streams
+    // Upload tiny shared data and zero candidate counters before launching both streams
     v4::uploadBlurKernel(h_blur_kernel.data(), params.filter_width);
     CHECK_CUDA(cudaMemcpy(d_patterns, h_patterns, pattern_bytes, cudaMemcpyHostToDevice));
+    CHECK_CUDA(cudaMemset(d_num_cand_left, 0, sizeof(int)));
+    CHECK_CUDA(cudaMemset(d_num_cand_right, 0, sizeof(int)));
 
     // Stream 0 (Left branch): H2D -> Stage 1 -> Stage 2 FAST-9/NMS -> async D2H count
     CHECK_CUDA(cudaEventRecord(ev_l_h2d_s, streams[0]));

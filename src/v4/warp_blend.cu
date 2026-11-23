@@ -21,7 +21,7 @@ namespace v4 {
 
 __constant__ double c_H_inv[9];
 
-__device__ __forceinline__ double clampByte(double val) {
+__device__ double clampByte(double val) {
     if (val < 0.0) {
         return 0.0;
     }
