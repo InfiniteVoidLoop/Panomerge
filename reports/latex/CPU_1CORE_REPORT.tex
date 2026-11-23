@@ -1,0 +1,1357 @@
+\documentclass[12pt,a4paper]{report}
+
+% Page layout & typography (matching report.pdf aesthetic)
+\usepackage[a4paper,top=2.5cm,bottom=2.5cm,left=2.5cm,right=2.5cm]{geometry}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{setspace}
+\setstretch{1.25}
+\setlength{\parindent}{0.7cm}
+\setlength{\parskip}{0.3em}
+
+% Tables, figures, colors, code, links
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{tcolorbox}
+\usepackage{listings}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usetikzlibrary{calc,arrows.meta,positioning,shapes.geometric,fit,backgrounds}
+
+\usepackage[colorlinks=true,linkcolor=navyblue,urlcolor=accentblue,citecolor=navyblue,plainpages=false,pdfpagelabels]{hyperref}
+
+% Color palette (clean academic HCMUS blues)
+\definecolor{navyblue}{RGB}{24,54,108}
+\definecolor{accentblue}{RGB}{37,99,185}
+\definecolor{softblue}{RGB}{236,243,252}
+\definecolor{softgray}{RGB}{246,247,249}
+\definecolor{bordergray}{RGB}{200,208,218}
+\definecolor{codebg}{RGB}{247,248,250}
+\definecolor{codegreen}{RGB}{34,120,60}
+\definecolor{codepurple}{RGB}{120,40,140}
+\definecolor{warmorange}{RGB}{217,119,6}
+\definecolor{tealgreen}{RGB}{15,118,110}
+
+% Chapter & section formatting (clean, matching report.pdf)
+\titleformat{\chapter}[display]
+  {\normalfont\huge\bfseries\color{black}}
+  {\chaptername\ \thechapter}{12pt}{\Huge\bfseries}
+\titlespacing*{\chapter}{0pt}{-12pt}{20pt}
+
+\titleformat{\section}
+  {\normalfont\Large\bfseries\color{black}}{\thesection}{0.8em}{}
+\titleformat{\subsection}
+  {\normalfont\large\bfseries\color{black}}{\thesubsection}{0.8em}{}
+\titlespacing*{\subsection}{0pt}{8pt}{3pt}
+
+% List spacing
+\setlist{itemsep=2pt, topsep=4pt}
+
+% Running headers & footers (matching report.pdf, zero overlap)
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\footnotesize\nouppercase{\leftmark}}
+\fancyhead[R]{\footnotesize Panorama Image Stitching --- V0, V1 \& V2 Report}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\footrulewidth}{0pt}
+\setlength{\headheight}{15pt}
+
+\fancypagestyle{plain}{
+  \fancyhf{}
+  \fancyfoot[C]{\small\thepage}
+  \renewcommand{\headrulewidth}{0pt}
+}
+
+% Code listing style
+\lstdefinestyle{cudastyle}{
+  language=C++,
+  backgroundcolor=\color{codebg},
+  basicstyle=\ttfamily\footnotesize,
+  keywordstyle=\color{accentblue}\bfseries,
+  commentstyle=\color{codegreen}\itshape,
+  stringstyle=\color{codepurple},
+  morekeywords={__global__,__device__,__shared__,dim3,uint8_t,uint32_t,curandStatePhilox4_32_10_t,cudaMallocHost,cudaFreeHost,cudaMemcpy,cudaMemcpyHostToDevice,cudaMemcpyDeviceToHost},
+  frame=single,
+  rulecolor=\color{bordergray},
+  breaklines=true,
+  showstringspaces=false,
+  tabsize=4,
+  xleftmargin=0.6em,
+  xrightmargin=0.6em,
+  aboveskip=0.5em,
+  belowskip=0.5em
+}
+\lstset{style=cudastyle}
+
+% Callout box
+\newtcolorbox{keybox}[1]{
+  colback=softblue,
+  colframe=accentblue,
+  boxrule=0.6pt,
+  arc=3pt,
+  left=8pt,right=8pt,top=6pt,bottom=6pt,
+  fonttitle=\bfseries\small,
+  title=#1
+}
+
+\captionsetup{font=small,labelfont=bf}
+
+\begin{document}
+
+% ============================================================================
+% TITLE PAGE (matching report.pdf HCMUS layout)
+% ============================================================================
+\pagenumbering{Alph}
+\begin{titlepage}
+  \begin{center}
+    {\large\MakeUppercase{Vietnam National University, Ho Chi Minh City}\par}
+    \vspace{0.2cm}
+    {\large\MakeUppercase{University of Science}\par}
+    \vspace{0.2cm}
+    {\large\MakeUppercase{Faculty of Information Technology}\par}
+
+    \vspace{1.2cm}
+    \includegraphics[height=4.0cm]{hcmus_logo.png}
+
+    \vspace{1.5cm}
+    {\Large\MakeUppercase{Course Project Report --- Versions 0, 1 \& 2}\par}
+
+    \vspace{0.8cm}
+    {\huge\bfseries Panorama Image Stitching\par}
+    \vspace{0.35cm}
+    {\large Sequential Baseline (V0), Basic CUDA (V1), and Pinned Memory (V2)\par}
+
+    \vspace{0.8cm}
+    {\normalsize Course: CSC14120 --- Parallel Programming\par}
+    \vspace{0.2cm}
+    {\normalsize Team Name: CPU\_1Core\par}
+
+    \vfill
+    \begin{flushleft}
+      \hspace{1.2cm}Student Information:
+    \end{flushleft}
+    \vspace{0.15cm}
+    \begin{tabular}{c l c}
+      \toprule
+      No. & Full Name & Student ID \\
+      \midrule
+      1 & Dang Vo Hong Phuc & 23120155 \\
+      \bottomrule
+    \end{tabular}
+
+    \vspace{2.2cm}
+    {\normalsize Ho Chi Minh City, November 2026\par}
+  \end{center}
+\end{titlepage}
+
+% ============================================================================
+% TABLE OF CONTENTS (Roman numerals, matching report.pdf)
+% ============================================================================
+\pagenumbering{roman}
+\tableofcontents
+\clearpage
+
+\pagenumbering{arabic}
+\setcounter{page}{1}
+
+% ============================================================================
+% CHAPTER 1: PROJECT OVERVIEW AND PIPELINE
+% ============================================================================
+\chapter{Project Overview and Pipeline}
+
+\section{Problem Statement and Goal}
+
+Panorama image stitching combines two overlapping photos of the same scene into a single wide picture, similar to the panorama mode on a smartphone camera. To join two photos cleanly without visible breaks, the program must find matching points in both images, calculate how the right image should be rotated and shifted to line up with the left image, and smoothly blend the overlapping area.
+
+This report covers the first three versions of our project:
+\begin{enumerate}[leftmargin=1.8em]
+  \item \textbf{Version 0 (V0 --- Sequential CPU Baseline):} A clean, single-threaded C++17 implementation that establishes our correctness reference and reveals which stages take the most time as image size grows from 720p to 4K.
+  \item \textbf{Version 1 (V1 --- Basic CUDA GPU):} A straightforward GPU version that moves all six stages onto CUDA kernels using global memory, verifies visual and geometric accuracy against V0 and OpenCV, and uses profiling to identify the biggest GPU bottlenecks.
+  \item \textbf{Version 2 (V2 --- Direct Pinned Host Memory):} Our first targeted GPU optimization guided directly by V1 profiling. It allocates input images, the output panorama, and host transfer buffers directly in CUDA page-locked (pinned) memory to accelerate PCIe DMA transfers while keeping all compute kernels unchanged from V1.
+\end{enumerate}
+
+\section{Six-Stage Stitching Pipeline}
+
+All three versions---V0 (CPU), V1 (Basic CUDA), and V2 (Pinned Memory)---run the exact same six-stage pipeline with identical settings so timing comparisons are fair. Figure~\ref{fig:pipeline} shows how the two input images flow through all six stages.
+
+\begin{figure}[H]
+  \centering
+  \resizebox{\textwidth}{!}{%
+  \begin{tikzpicture}[
+    node distance=0.55cm and 0.65cm,
+    box/.style={rectangle, rounded corners=4pt, draw=accentblue, fill=softblue,
+                thick, minimum width=3.1cm, minimum height=0.95cm,
+                align=center, font=\footnotesize},
+    io/.style={rectangle, rounded corners=4pt, draw=navyblue, fill=navyblue!12,
+               thick, minimum width=2.2cm, minimum height=0.85cm,
+               align=center, font=\footnotesize\bfseries},
+    arr/.style={-{Stealth[length=2.4mm]}, thick, color=navyblue}
+  ]
+    \node[io] (imgL) {Left Image\\(RGB)};
+    \node[io, below=0.9cm of imgL] (imgR) {Right Image\\(RGB)};
+
+    \node[box, right=0.75cm of imgL] (s13L) {\textbf{Stages 1--3 (Left)}\\Gray + Blur $\to$ FAST-9\\$\to$ 256-bit BRIEF};
+    \node[box, right=0.75cm of imgR] (s13R) {\textbf{Stages 1--3 (Right)}\\Gray + Blur $\to$ FAST-9\\$\to$ 256-bit BRIEF};
+
+    \coordinate (mid) at ($(s13L.east)!0.5!(s13R.east)$);
+    \node[box, right=0.95cm of mid, yshift=0.95cm] (s4) {\textbf{Stage 4: Matching}\\Hamming + Ratio Test};
+    \node[box, below=0.45cm of s4] (s5) {\textbf{Stage 5: Homography}\\RANSAC + 4-Pt DLT};
+    \node[box, below=0.45cm of s5] (s6) {\textbf{Stage 6: Warp \& Blend}\\Inverse Warp + Feather};
+
+    \node[io, right=0.75cm of s6] (out) {Stitched\\Panorama};
+
+    \draw[arr] (imgL) -- (s13L);
+    \draw[arr] (imgR) -- (s13R);
+    \draw[arr] (s13L.east) -- ++(0.35,0) |- (s4.west);
+    \draw[arr] (s13R.east) -- ++(0.35,0) |- (s4.west);
+    \draw[arr] (s4) -- (s5);
+    \draw[arr] (s5) -- (s6);
+    \draw[arr] (s6) -- (out);
+  \end{tikzpicture}%
+  }
+  \caption{Overview of the six-stage Panorama Image Stitching pipeline. Stages 1--3 run independently on the left and right images, while Stages 4--6 combine both images to build the final panorama.}
+  \label{fig:pipeline}
+\end{figure}
+
+In simple terms, each stage performs the following job:
+\begin{enumerate}[leftmargin=1.8em]
+  \item \textbf{Stage 1 --- Preprocessing:} Turns the color (RGB) image into black-and-white (grayscale) and smooths it with a $5 \times 5$ Box Blur so small noise dots do not look like real corners.
+  \item \textbf{Stage 2 --- Keypoint Detection:} Scans every pixel with FAST-9 to find sharp corners, keeps only the strongest corner in each $3 \times 3$ box (Non-Maximum Suppression), sorts and keeps the top 2000 corners, and finds each corner's angle.
+  \item \textbf{Stage 3 --- Feature Description:} Builds a short 256-bit fingerprint (Rotated BRIEF) around each corner by comparing 256 pairs of nearby pixels, rotated to match the corner's angle.
+  \item \textbf{Stage 4 --- Feature Matching:} Compares every corner in the left photo against every corner in the right photo by counting different bits (Hamming distance), keeping only clear matches using Lowe's ratio test.
+  \item \textbf{Stage 5 --- Homography Estimation:} Uses RANSAC to test 2000 random groups of 4 matches, solves a $3 \times 3$ transform matrix $H$ for each trial, and picks the matrix that lines up the largest number of matching points (inliers).
+  \item \textbf{Stage 6 --- Warping and Blending:} Maps every pixel of the output canvas back onto the left and right photos using $H^{-1}$, blends pixels smoothly with bilinear sampling, and fades the overlap gently from left to right (linear feathering).
+\end{enumerate}
+
+Table~\ref{tab:methods} summarizes the chosen algorithm and fixed settings defined in \texttt{ConfigParams} (\texttt{src/common.h}).
+
+\begin{table}[H]
+  \centering
+  \caption{Algorithms and fixed settings shared by V0 (CPU), V1 (Basic CUDA), and V2 (Pinned Memory).}
+  \label{tab:methods}
+  \footnotesize
+  \setlength{\tabcolsep}{5pt}
+  \begin{tabularx}{\textwidth}{@{} >{\raggedright\arraybackslash}p{2.3cm} >{\raggedright\arraybackslash}p{2.9cm} >{\raggedright\arraybackslash}p{3.0cm} >{\raggedright\arraybackslash}X @{}}
+    \toprule
+    \textbf{Stage} & \textbf{Method} & \textbf{Parameters} & \textbf{Why It Fits GPU} \\
+    \midrule
+    1. Preprocess & Grayscale + Box Blur & $5 \times 5$ uniform kernel & Every pixel computes its own average independently. \\
+    2. Detection & FAST-9 + NMS + Angle & $t = 20$, $3 \times 3$ NMS, Top-2000 & Simple brightness checks per pixel with no heavy math. \\
+    3. Description & Rotated BRIEF & 256 bits, $31 \times 31$ patch & 256 bits pack tightly into eight 32-bit integers per point. \\
+    4. Matching & Hamming + Ratio Test & Ratio $< 0.75$ & Fast GPU hardware bit counting via \texttt{\_\_popc()}. \\
+    5. Homography & RANSAC + 4-Pt DLT & 2000 trials, $\le 3.0\text{ px}$ & All 2000 trials are independent and run in parallel. \\
+    6. Warp \& Blend & Inverse Warp + Feather & Bilinear, linear fade & Each output pixel computes its own color with no write conflicts. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\section{Test Environment and Dataset}
+
+All V0 and V1 experiments in this report were measured on the same machine in the same session, following the course benchmark rules: \textbf{1 warm-up run} (excluded from timing) followed by \textbf{5 timed runs} (\texttt{-{}-runs 5}). CPU stages are timed with \texttt{high\_resolution\_clock} from \texttt{<chrono>}, while GPU stages and memory transfers use CUDA events (\texttt{cudaEventRecord} and \texttt{cudaEventElapsedTime}). Disk image reading and saving are excluded from pipeline timing.
+
+\begin{table}[H]
+  \centering
+  \caption{Hardware and software setup used for all benchmarks.}
+  \label{tab:hw}
+  \small
+  \begin{tabularx}{\textwidth}{@{} l >{\raggedright\arraybackslash}X @{}}
+    \toprule
+    \textbf{Component} & \textbf{Specification} \\
+    \midrule
+    CPU & Intel Core i5-10300H @ 2.50 GHz (4 cores / 8 threads; V0 runs on 1 thread) \\
+    GPU & NVIDIA GeForce GTX 1650 Ti (4096 MiB VRAM, Compute Capability 7.5) \\
+    CUDA Toolkit & CUDA 13.5 (\texttt{nvcc} V13.5.37), NVIDIA Driver 620.73.04 \\
+    Build Flags & \texttt{nvcc -O3 -std=c++17 -gencode arch=compute\_75,code=sm\_75} \\
+    Reference Library & OpenCV (used only for accuracy comparison, never inside V0 or V1) \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+We evaluate the pipeline on four self-captured scenes (three standard scenes plus one challenging scene), including three resolutions on Site 1 to test how runtime scales with image size (Table~\ref{tab:dataset}).
+
+\begin{table}[H]
+  \centering
+  \caption{Dataset pairs tested in this report.}
+  \label{tab:dataset}
+  \small
+  \begin{tabularx}{\textwidth}{@{} l l l >{\raggedright\arraybackslash}X @{}}
+    \toprule
+    \textbf{Dataset} & \textbf{Resolution} & \textbf{Pixels / Image} & \textbf{Scene Description} \\
+    \midrule
+    \texttt{site1\_outdoor/720p} & $1280 \times 720$ & 0.92 M & Outdoor courtyard and pool (fast debugging size) \\
+    \texttt{site1\_outdoor/1080p} & $1920 \times 1080$ & 2.07 M & Same outdoor scene (main benchmark size) \\
+    \texttt{site1\_outdoor/4k} & $3840 \times 2160$ & 8.29 M & Same outdoor scene (large scaling test) \\
+    \texttt{site2\_building/720p} & $1280 \times 720$ & 0.92 M & Building facade with repetitive balconies \\
+    \texttt{site3\_indoor/720p} & $1280 \times 720$ & 0.92 M & Indoor office desk with horizontal shift \\
+    \texttt{challenging/720p} & $1280 \times 720$ & 0.92 M & Backlit desk with large dark flat window blind \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+% ============================================================================
+% CHAPTER 2: V0 SEQUENTIAL CPU BASELINE
+% ============================================================================
+\chapter{V0 Sequential CPU Baseline}
+
+\section{Sequential Design and Code Structure}
+
+\textbf{Version 0 (V0)} is our single-threaded C++17 reference implementation located in \texttt{src/v0/}. To provide a fair baseline for GPU speedups, V0 uses \textbf{no multi-threading} (no OpenMP, no \texttt{std::thread}) and \textbf{no handwritten SIMD instructions}. Everything executes strictly one pixel, one keypoint, or one RANSAC trial at a time on a single CPU core.
+
+Table~\ref{tab:v0_files} maps each stage of the pipeline to its V0 source file and main CPU functions.
+
+\begin{table}[H]
+  \centering
+  \caption{Source files and core CPU functions in Version 0 (\texttt{src/v0/}).}
+  \label{tab:v0_files}
+  \scriptsize
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabularx}{\textwidth}{@{} >{\raggedright\arraybackslash}p{2.3cm} >{\raggedright\arraybackslash}p{3.0cm} >{\raggedright\arraybackslash}X @{}}
+    \toprule
+    \textbf{Stage} & \textbf{Source File} & \textbf{Sequential CPU Implementation} \\
+    \midrule
+    1. Preprocess & \texttt{preprocessing.cpp} & \texttt{rgbToGray} loops over all pixels; \texttt{boxBlur} runs nested $(y, x)$ loops calling \texttt{convolvePixel} over each $5 \times 5$ window. \\
+    2. Keypoints & \texttt{fast\_9.cpp}, \texttt{v0\_sequential.cpp} & Nested loops call \texttt{isCorner}, \texttt{cornerScore}, and \texttt{isLocalMax}; \texttt{std::sort} keeps top 2000 points; \texttt{computeOrientation} finds angles. \\
+    3. BRIEF & \texttt{brief.cpp} & \texttt{generateBriefPattern} builds 256 pairs (\texttt{mt19937}); \texttt{getDescriptor} loops over 256 rotated pairs per keypoint. \\
+    4. Matching & \texttt{v0\_sequential.cpp} & Double loop over left and right descriptors using \texttt{\_\_builtin\_popcount} + Lowe's ratio test ($d_1 < 0.75\,d_2$). \\
+    5. Homography & \texttt{homography.cpp}, \texttt{v0\_sequential.cpp} & Sequential loop runs 2000 trials using \texttt{mt19937}, \texttt{solveHomography4Points} (8$\times$9 Gaussian elimination), and \texttt{countInliers}. \\
+    6. Warp/Blend & \texttt{v0\_sequential.cpp} & Nested $(out\_x, out\_y)$ loops over the canvas apply $H^{-1}$, \texttt{bilinear} sampling, and linear horizontal feathering. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Because the CPU must visit every pixel and every trial one after another inside nested \texttt{for} loops, Stages 1, 2, and 6 perform tens of millions of sequential operations on high-resolution photos. For example, Stage 4 matching compares every left descriptor against every right descriptor in a nested loop, and Stage 5 tests 2000 random 4-point models sequentially:
+
+\noindent\begin{minipage}{\textwidth}
+\begin{lstlisting}
+// Stage 5 (V0 CPU): 2000 RANSAC trials run one by one on 1 CPU core
+mt19937 rng(params.random_seed);
+uniform_int_distribution<int> dist(0, matches.size() - 1);
+for (int iter = 0; iter < params.ransac_iterations; ++iter) {
+    for (int k = 0; k < 4; ++k) {
+        int idx = dist(rng);
+        sample_left[k]  = kp_left[matches[idx].idx_a];
+        sample_right[k] = kp_right[matches[idx].idx_b];
+    }
+    if (solveHomography4Points(sample_left, sample_right, H_cand)) {
+        int inliers = countInliers(H_cand, kp_left, kp_right, matches, thresh);
+        if (inliers > max_inliers) { max_inliers = inliers; best_H = H_cand; }
+    }
+}
+\end{lstlisting}
+\end{minipage}
+
+\section{V0 Output Quality and Visual Results}
+
+Before porting to CUDA, we verified that V0 produces accurate stitched panoramas across all four scenes. Figure~\ref{fig:v0_gallery} shows the four 720p panoramas generated by V0, and Table~\ref{tab:v0_accuracy} reports keypoint counts, matches, inliers, and the 4-corner transfer deviation against OpenCV.
+
+\begin{figure}[H]
+  \centering
+  \begin{subfigure}[b]{0.45\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{img/site1_v0.jpg}
+    \caption{Site 1 (Outdoor Courtyard, $2201 \times 1153$)}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}[b]{0.45\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{img/site2_v0.jpg}
+    \caption{Site 2 (Building Facade, $2477 \times 1299$)}
+  \end{subfigure}
+
+  \vspace{0.25cm}
+
+  \begin{subfigure}[b]{0.45\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{img/site3_v0.jpg}
+    \caption{Site 3 (Indoor Office, $1884 \times 722$)}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}[b]{0.45\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{img/challenging_v0.jpg}
+    \caption{Challenging (Backlit Desk, $2470 \times 1171$)}
+  \end{subfigure}
+  \caption{Stitched panoramas generated by the V0 Sequential CPU baseline on all four scenes at 720p.}
+  \label{fig:v0_gallery}
+\end{figure}
+
+\begin{table}[H]
+  \centering
+  \caption{V0 sequential accuracy and runtime summary across all 6 test cases (\texttt{-{}-runs 5}).}
+  \label{tab:v0_accuracy}
+  \scriptsize
+  \setlength{\tabcolsep}{3.2pt}
+  \begin{tabular}{@{} l c c c c r r @{}}
+    \toprule
+    \textbf{Dataset} & \textbf{Keypoints (L / R)} & \textbf{Matches / Inliers} & \textbf{Inlier \%} & \textbf{Corner Err.} & \textbf{V0 Avg (ms)} & \textbf{V0 Min (ms)} \\
+    \midrule
+    \texttt{site1\_outdoor/720p} & 1827 / 1383 & 316 / 282 & 89.24\% & 22.81 px & 240.769 & 237.635 \\
+    \texttt{site1\_outdoor/1080p} & 2000 / 2000 & 278 / 230 & 82.73\% & 14.80 px & 494.895 & 485.994 \\
+    \texttt{site1\_outdoor/4k} & 2000 / 2000 & 152 / 74 & 48.68\% & 51.89 px & 1714.270 & 1670.007 \\
+    \texttt{site2\_building/720p} & 1312 / 1023 & 263 / 209 & 79.47\% & 34.08 px & 290.765 & 217.287 \\
+    \texttt{site3\_indoor/720p} & 85 / 102 & 60 / 57 & 95.00\% & 1.40 px & 227.103 & 167.221 \\
+    \texttt{challenging/720p} & 718 / 1004 & 91 / 43 & 47.25\% & 32.50 px & 274.199 & 241.299 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{V0 Per-Stage Timing, Scaling, and Dominant Stages}
+
+Table~\ref{tab:v0_timing} shows how V0's execution time is divided across the six stages as image resolution grows from 720p to 1080p and 4K on \texttt{site1\_outdoor}.
+
+\begin{table}[H]
+  \centering
+  \caption{V0 sequential per-stage average time (ms) and share (\%) on \texttt{site1\_outdoor} across three resolutions (\texttt{-{}-runs 5}).}
+  \label{tab:v0_timing}
+  \scriptsize
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{@{} l r r | r r | r r | r @{}}
+    \toprule
+    & \multicolumn{2}{c|}{\textbf{720p (0.92 M px)}} & \multicolumn{2}{c|}{\textbf{1080p (2.07 M px)}} & \multicolumn{2}{c|}{\textbf{4K (8.29 M px)}} & \textbf{4K / 720p} \\
+    \textbf{Pipeline Stage} & \textbf{Avg (ms)} & \textbf{Share} & \textbf{Avg (ms)} & \textbf{Share} & \textbf{Avg (ms)} & \textbf{Share} & \textbf{Growth} \\
+    \midrule
+    Stage 1: Preprocessing & 60.930 & 25.31\% & 137.707 & 27.83\% & 556.142 & \textbf{32.44\%} & 9.13$\times$ \\
+    Stage 2: Keypoint Detection & 83.822 & 34.81\% & 178.252 & 36.02\% & 661.398 & \textbf{38.58\%} & 7.89$\times$ \\
+    Stage 3: BRIEF Description & 9.341 & 3.88\% & 11.845 & 2.39\% & 12.550 & 0.73\% & 1.34$\times$ \\
+    Stage 4: Feature Matching & 37.375 & 15.52\% & 59.692 & 12.06\% & 59.780 & 3.49\% & 1.60$\times$ \\
+    Stage 5: Homography (RANSAC) & 3.649 & 1.52\% & 3.328 & 0.67\% & 1.945 & 0.11\% & 0.53$\times$ \\
+    Stage 6: Warping \& Blending & 45.652 & 18.96\% & 104.071 & 21.03\% & 422.454 & \textbf{24.64\%} & 9.25$\times$ \\
+    \midrule
+    \textbf{Total Pipeline Time} & \textbf{240.769} & \textbf{100.00\%} & \textbf{494.895} & \textbf{100.00\%} & \textbf{1714.270} & \textbf{100.00\%} & \textbf{7.12$\times$} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Figure~\ref{fig:v0_breakdown} highlights which stages dominate V0 at 4K and how the total time grows rapidly with image resolution.
+
+\begin{figure}[H]
+  \centering
+  \begin{subfigure}[b]{0.46\textwidth}
+    \centering
+    \begin{tikzpicture}
+      \begin{axis}[
+        ybar,
+        bar width=20pt,
+        enlarge x limits=0.28,
+        width=\textwidth,
+        height=5.4cm,
+        ymin=0, ymax=2050,
+        ylabel={V0 Total Time (ms)},
+        symbolic x coords={720p, 1080p, 4K},
+        xtick=data,
+        nodes near coords,
+        nodes near coords style={font=\scriptsize, anchor=south},
+        ymajorgrids=true,
+        grid style=dashed,
+        tick label style={font=\footnotesize},
+        label style={font=\footnotesize}
+      ]
+        \addplot[fill=warmorange!80, draw=warmorange] coordinates {
+          (720p,240.8) (1080p,494.9) (4K,1714.3)
+        };
+      \end{axis}
+    \end{tikzpicture}
+    \caption{V0 CPU time scales 7.12$\times$ (720p to 4K).}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}[b]{0.50\textwidth}
+    \centering
+    \begin{tikzpicture}
+      \begin{axis}[
+        xbar,
+        bar width=11pt,
+        width=0.76\textwidth,
+        height=5.4cm,
+        xmin=0, xmax=52,
+        xlabel={Share of V0 Time at 4K (\%)},
+        symbolic y coords={S5: RANSAC, S3: BRIEF, S4: Match, S6: Warp, S1: Preproc, S2: FAST-9},
+        ytick=data,
+        nodes near coords={\pgfmathprintnumber{\pgfplotspointmeta}\%},
+        nodes near coords style={font=\scriptsize, anchor=west},
+        xmajorgrids=true,
+        grid style=dashed,
+        tick label style={font=\footnotesize},
+        label style={font=\footnotesize}
+      ]
+        \addplot[fill=warmorange!80, draw=warmorange] coordinates {
+          (0.11,S5: RANSAC)
+          (0.73,S3: BRIEF)
+          (3.49,S4: Match)
+          (24.64,S6: Warp)
+          (32.44,S1: Preproc)
+          (38.58,S2: FAST-9)
+        };
+      \end{axis}
+    \end{tikzpicture}
+    \caption{Per-stage share of V0 runtime at 4K.}
+  \end{subfigure}
+  \caption{V0 CPU scaling across resolutions and stage breakdown at 4K on \texttt{site1\_outdoor}.}
+  \label{fig:v0_breakdown}
+\end{figure}
+
+\begin{keybox}{Why V0 Strongly Motivates GPU Parallelization}
+Going from 720p to 4K increases the pixel count by \textbf{9$\times$}. In V0, the three pixel-level stages---\textbf{Stage 2 Keypoint Detection (38.58\%)}, \textbf{Stage 1 Preprocessing (32.44\%)}, and \textbf{Stage 6 Warping \& Blending (24.64\%)}---all scale roughly 8--9$\times$ and consume \textbf{95.67\% of total 4K runtime} (up from 79.08\% at 720p). Meanwhile, Stages 3--5 stay small because keypoints are capped at 2000. Since almost 100\% of V0's work consists of independent pixel, keypoint, and trial computations, moving all six stages to the GPU in V1 unlocks massive parallelism.
+\end{keybox}
+
+% ============================================================================
+% CHAPTER 3: V1 BASIC CUDA IMPLEMENTATION
+% ============================================================================
+\chapter{V1 Basic CUDA Implementation}
+
+\section{Overall GPU Pipeline Design}
+
+In \textbf{V1} (\texttt{src/v1/v1\_basic.cu}), every computation stage runs on the GPU using straightforward CUDA kernels that read and write directly to \textbf{global memory} (GPU VRAM). No advanced memory tricks (such as pinned host memory, shared-memory image tiles, constant cache, or CUDA streams) are enabled yet, so V1 establishes a clean GPU baseline.
+
+One important design choice already present in V1 is \textbf{keeping all intermediate data on the GPU}. Once the left and right RGB images are copied from CPU RAM to GPU VRAM at the start, Stages 1 through 6 pass GPU pointers directly to each other without copying intermediate grayscale images, keypoints, descriptors, or matches back to the CPU. Only tiny single-number counts (such as the number of matches and the final 9-element matrix $H$) and the final panorama image are transferred back to the CPU (Figure~\ref{fig:v1arch}).
+
+\begin{figure}[H]
+  \centering
+  \resizebox{\textwidth}{!}{%
+  \begin{tikzpicture}[
+    node distance=0.45cm and 0.5cm,
+    cpu/.style={rectangle, rounded corners=3pt, draw=warmorange, fill=warmorange!10,
+                thick, minimum width=2.7cm, minimum height=0.85cm, align=center, font=\footnotesize},
+    gpu/.style={rectangle, rounded corners=3pt, draw=accentblue, fill=softblue,
+                thick, minimum width=2.45cm, minimum height=0.85cm, align=center, font=\footnotesize},
+    arr/.style={-{Stealth[length=2.2mm]}, thick, color=navyblue},
+    xfer/.style={-{Stealth[length=2.2mm]}, thick, dashed, color=warmorange}
+  ]
+    \node[cpu] (hostIn) {\textbf{CPU RAM}\\Left \& Right RGB\\+ Blur \& BRIEF};
+    \node[cpu, right=4.6cm of hostIn] (hostBounds) {\textbf{CPU Helper}\\Compute $H^{-1}$ \&\\Canvas Size};
+    \node[cpu, right=1.0cm of hostBounds] (hostOut) {\textbf{CPU RAM}\\Final Panorama\\Image};
+
+    \node[gpu, below=1.2cm of hostIn] (g12) {\textbf{Stages 1--2}\\Preprocess +\\FAST-9 / Sort};
+    \node[gpu, right=0.55cm of g12] (g34) {\textbf{Stages 3--4}\\BRIEF +\\Matching};
+    \node[gpu, right=0.55cm of g34] (g5) {\textbf{Stage 5}\\RANSAC\\(\texttt{cuRAND})};
+    \node[gpu, right=0.55cm of g5] (g6) {\textbf{Stage 6}\\Warp \&\\Blend};
+
+    \begin{scope}[on background layer]
+      \node[draw=navyblue!60, fill=softgray, rounded corners=5pt, inner sep=9pt,
+            fit=(g12)(g34)(g5)(g6), label={[font=\footnotesize\bfseries, color=navyblue]below:GPU VRAM (All Intermediate Buffers Stay on Device)}] {};
+    \end{scope}
+
+    \draw[xfer] (hostIn) -- node[right, font=\scriptsize, color=warmorange]{H2D} (g12);
+    \draw[arr] (g12) -- (g34);
+    \draw[arr] (g34) -- (g5);
+    \draw[xfer] (g5.north) -- node[left, font=\scriptsize, color=warmorange]{$H$ (72 B)} (hostBounds.south);
+    \draw[xfer] (hostBounds.south east) -- node[right, font=\scriptsize, color=warmorange]{$H^{-1}$} (g6.north west);
+    \draw[arr] (g5) -- (g6);
+    \draw[xfer] (g6.north) -- node[right, font=\scriptsize, color=warmorange]{D2H Panorama} (hostOut.south);
+  \end{tikzpicture}%
+  }
+  \caption{V1 CPU--GPU memory flow. Large image arrays stay in GPU VRAM between stages; only inputs, the tiny $3 \times 3$ homography matrix $H$, and the final panorama cross the PCIe bus.}
+  \label{fig:v1arch}
+\end{figure}
+
+\section{Thread-to-Block Mapping for Each Stage}
+
+In CUDA, work is organized into a \textbf{grid} of \textbf{thread blocks}. For 2D image tasks, we use \texttt{dim3(16, 16)} blocks (256 threads arranged as a $16 \times 16$ square) so nearby threads access nearby pixels. For 1D lists (such as keypoints, matches, or RANSAC trials), we use 1D blocks of \textbf{256 threads}. Table~\ref{tab:mapping} gives the complete thread mapping for all kernels in V1.
+
+\begin{table}[H]
+  \centering
+  \caption{Summary of CUDA kernels and thread-to-block mapping in Version 1.}
+  \label{tab:mapping}
+  \footnotesize
+  \setlength{\tabcolsep}{4.5pt}
+  \begin{tabularx}{\textwidth}{@{} l l l l >{\raggedright\arraybackslash}X @{}}
+    \toprule
+    \textbf{Stage} & \textbf{Kernel / Call} & \textbf{Block} & \textbf{Grid} & \textbf{Work per Thread} \\
+    \midrule
+    \multirow{2}{*}{1. Preprocess} & \texttt{rgbToGrayKernel} & $(16,16)$ & $(\lceil W/16\rceil, \lceil H/16\rceil)$ & 1 pixel: RGB $\to$ grayscale \\
+     & \texttt{boxBlurKernel} & $(16,16)$ & $(\lceil W/16\rceil, \lceil H/16\rceil)$ & 1 pixel: $5 \times 5$ average \\
+    \midrule
+    \multirow{4}{*}{2. Keypoints} & \texttt{fastCornerKernel} & $(16,16)$ & $(\lceil W/16\rceil, \lceil H/16\rceil)$ & 1 pixel: 16-point FAST-9 test \\
+     & \texttt{nmsKernel} & $(16,16)$ & $(\lceil W/16\rceil, \lceil H/16\rceil)$ & 1 pixel: $3 \times 3$ max + \texttt{atomicAdd} \\
+     & \texttt{thrust::sort} & Library & GPU device & Sort candidates descending, Top-2000 \\
+     & \texttt{orientationKernel} & $(256)$ & $\lceil K/256\rceil$ & 1 keypoint: $31 \times 31$ centroid angle \\
+    \midrule
+    3. BRIEF & \texttt{getDescriptorKernel} & $(256)$ & $\lceil K/256\rceil$ & 1 keypoint: 256 rotated bit tests \\
+    \midrule
+    \multirow{2}{*}{4. Matching} & \texttt{matchKernel} & $(256)$ & $\lceil K_L/256\rceil$ & 1 left point: compare all right points \\
+     & \texttt{compactMatchesKernel} & $(1)$ & $(1)$ & Scan $\le 2000$ slots into compact list \\
+    \midrule
+    \multirow{2}{*}{5. Homography} & \texttt{ransacKernel} & $(256)$ & $\lceil 2000/256\rceil = 8$ & 1 trial: \texttt{cuRAND} 4 pts + DLT + inliers \\
+     & \texttt{selectBestKernel} & $(256)$ & $(1)$ & Shared-memory reduction for best $H$ \\
+    \midrule
+    6. Warp & \texttt{warpBlendKernel} & $(16,16)$ & $(\lceil W_o/16\rceil, \lceil H_o/16\rceil)$ & 1 output pixel: $H^{-1}$, bilinear, blend \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\subsection{Stage 1: Preprocessing}
+
+Implemented in \texttt{src/v1/preprocessing.cu}, Stage 1 launches two simple 2D kernels per image with $(16, 16)$ blocks:
+\begin{itemize}[leftmargin=1.8em]
+  \item \texttt{rgbToGrayKernel}: Each thread reads 3 bytes ($R, G, B$) for pixel $(p_x, p_y)$ and writes one grayscale byte $Y = 0.299R + 0.587G + 0.114B$ into a temporary GPU buffer \texttt{d\_gray\_tmp}.
+  \item \texttt{boxBlurKernel}: Each thread loops over a $5 \times 5$ window ($\pm 2$ pixels, clamped at image edges), reads each neighbor from \texttt{d\_gray\_tmp} and each weight from \texttt{d\_blur\_kernel} in global memory, and writes the blurred byte to \texttt{d\_blur}.
+\end{itemize}
+
+\subsection{Stage 2: Keypoint Detection}
+
+Implemented in \texttt{src/v1/fast\_9.cu}, detecting and preparing keypoints takes four GPU steps per image:
+\begin{enumerate}[leftmargin=1.8em]
+  \item \textbf{Corner Test (\texttt{fastCornerKernel}):} One thread per pixel checks the 16 pixels on the Bresenham circle of radius 3. If 9 pixels in a row are brighter than $I_p + 20$ or darker than $I_p - 20$, the thread sums the 16 brightness differences as the corner score; otherwise it writes $0$.
+  \item \textbf{Local Maximum Filtering (\texttt{nmsKernel}):} One thread per pixel skips pixels with score $\le 0$. Remaining threads compare against their $3 \times 3$ neighbors. If the center is strictly the highest, the thread reserves a unique slot using \texttt{atomicAdd} on \texttt{num\_candidates} and saves the keypoint.
+  \item \textbf{Top-$K$ Sorting (\texttt{thrust::sort}):} All candidate keypoints are sorted directly on the GPU in descending score order (breaking ties by $(x, y)$ position so results stay consistent), and only the top $K \le 2000$ keypoints are kept.
+  \item \textbf{Orientation (\texttt{orientationKernel}):} One thread per kept keypoint sums intensity moments $(m_{10}, m_{01})$ across a $31 \times 31$ patch and saves \texttt{angle = atan2(m01, m10)}.
+\end{enumerate}
+
+\subsection{Stage 3: Feature Description}
+
+Implemented in \texttt{src/v1/brief.cu}, the 256 random sampling pairs are created once on the CPU (seed 42) and copied to GPU memory (\texttt{d\_patterns}). Then \texttt{getDescriptorKernel} launches one thread per kept keypoint (1D block of 256 threads). Each thread rotates all 256 pixel pairs by the keypoint's angle, reads the blurred grayscale image at both points, and packs the 256 comparison bits into eight 32-bit unsigned integers (\texttt{uint32\_t desc[8]}).
+
+\subsection{Stage 4: Feature Matching}
+
+Implemented in \texttt{src/v1/matching.cu}, \texttt{matchKernel} assigns each thread to one descriptor $i$ from the left image and compares it against every descriptor $j$ in the right image. The Hamming distance (number of differing bits) uses CUDA's fast hardware bit-counting instruction \texttt{\_\_popc()}:
+
+\noindent\begin{minipage}{\textwidth}
+\begin{lstlisting}
+int distance = 0;
+for (int k = 0; k < 8; k++) {
+    distance += __popc(desc_left[i].data[k] ^ desc_right[j].data[k]);
+}
+\end{lstlisting}
+\end{minipage}
+
+Each thread tracks the best distance $d_1$ and second-best distance $d_2$. If $d_1 < 0.75 \cdot d_2$ (Lowe's ratio test), it writes the match into its own fixed slot \texttt{match\_slots[i]} (avoiding atomic contention). A small cleanup kernel (\texttt{compactMatchesKernel}) then packs the valid slots into a compact array \texttt{d\_matches} while preserving deterministic order.
+
+\subsection{Stage 5: Homography Estimation (GPU \texttt{cuRAND})}
+
+Implemented in \texttt{src/v1/homography.cu}, each RANSAC iteration is independent, so \texttt{ransacKernel} assigns \textbf{one GPU thread per trial} (2000 threads across 8 blocks of 256). Instead of generating random sample indices on the CPU and copying them over PCIe, each GPU thread draws its own 4 random matches directly inside the kernel using NVIDIA's standard \texttt{cuRAND} device library (\texttt{<curand\_kernel.h>}):
+
+\noindent\begin{minipage}{\textwidth}
+\begin{lstlisting}
+curandStatePhilox4_32_10_t state;
+curand_init(seed, iter, 0, &state);
+
+Keypoint sample_left[4], sample_right[4];
+for (int k = 0; k < 4; ++k) {
+    int idx = curand(&state) % num_matches;
+    sample_left[k]  = kp_left[matches[idx].idx_a];
+    sample_right[k] = kp_right[matches[idx].idx_b];
+}
+\end{lstlisting}
+\end{minipage}
+
+Using \texttt{seed} and the thread index \texttt{iter} keeps sampling deterministic and eliminates an extra CPU-to-GPU memory transfer. Each thread then solves the $8 \times 9$ Direct Linear Transform (DLT) system via Gaussian elimination in \texttt{double} precision and counts how many matches fall within 3.0 pixels. Finally, \texttt{selectBestKernel} launches one block of 256 threads that uses a fast parallel reduction in shared memory to pick the matrix $H$ with the highest inlier count.
+
+\subsection{Stage 6: Warping and Blending}
+
+Implemented in \texttt{src/v1/warp\_blend.cu}, the host first copies the tiny 72-byte matrix $H$ to CPU, projects the four corners of the right image to compute the output canvas dimensions $(W_o, H_o)$, calculates $H^{-1}$, and allocates the GPU output buffer \texttt{d\_panorama}.
+
+Then \texttt{warpBlendKernel} launches $(16, 16)$ thread blocks with \textbf{one thread per output pixel}. Each thread checks whether its pixel belongs to the left image, projects it into the right image via $H^{-1}$ in \texttt{double} precision, samples the right image with bilinear interpolation, and combines overlapping pixels smoothly using linear horizontal feathering ($\alpha = d_{\text{left}} / (d_{\text{left}} + d_{\text{right}} + 10^{-6})$). Finally, the completed panorama is copied back to host RAM.
+
+% ============================================================================
+% CHAPTER 4: V1 RESULTS AND COMPARISON WITH V0
+% ============================================================================
+\chapter{V1 Results and Comparison with V0}
+
+\section{Correctness Verification (V1 vs V0 and OpenCV)}
+
+Before analyzing speed, we verified that V1 produces accurate geometry matching both V0 (CPU) and the OpenCV reference across all six test cases (Table~\ref{tab:correctness}).
+
+\begin{table}[H]
+  \centering
+  \caption{Accuracy comparison between V0 (CPU) and V1 (Basic CUDA) across all 6 test cases. Corner error measures the average 4-corner distance against OpenCV's estimated homography.}
+  \label{tab:correctness}
+  \scriptsize
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{@{} l c c c c c c @{}}
+    \toprule
+    \textbf{Dataset} & \textbf{Ver.} & \textbf{Keypoints (L / R)} & \textbf{Matches / Inliers} & \textbf{Inlier \%} & \textbf{Corner Err.} & \textbf{Output Size} \\
+    \midrule
+    \multirow{2}{*}{\texttt{site1\_outdoor/720p}} & V0 & 1827 / 1383 & 316 / 282 & 89.24\% & 22.81 px & $2201 \times 1153$ \\
+     & \textbf{V1} & 1825 / 1385 & 308 / 275 & 89.29\% & \textbf{15.29 px} & $2222 \times 1165$ \\
+    \midrule
+    \multirow{2}{*}{\texttt{site1\_outdoor/1080p}} & V0 & 2000 / 2000 & 278 / 230 & 82.73\% & 14.80 px & $3312 \times 1741$ \\
+     & \textbf{V1} & 2000 / 2000 & 277 / 233 & 84.12\% & \textbf{10.13 px} & $3328 \times 1751$ \\
+    \midrule
+    \multirow{2}{*}{\texttt{site1\_outdoor/4k}} & V0 & 2000 / 2000 & 152 / 74 & 48.68\% & 51.89 px & $6612 \times 3450$ \\
+     & \textbf{V1} & 2000 / 2000 & 152 / 73 & 48.03\% & 56.45 px & $6611 \times 3442$ \\
+    \midrule
+    \multirow{2}{*}{\texttt{site2\_building/720p}} & V0 & 1312 / 1023 & 263 / 209 & 79.47\% & 34.08 px & $2477 \times 1299$ \\
+     & \textbf{V1} & 1314 / 1026 & 266 / 212 & 79.70\% & \textbf{30.27 px} & $2462 \times 1291$ \\
+    \midrule
+    \multirow{2}{*}{\texttt{site3\_indoor/720p}} & V0 & 85 / 102 & 60 / 57 & 95.00\% & 1.40 px & $1884 \times 722$ \\
+     & \textbf{V1} & 85 / 103 & 58 / 55 & 94.83\% & \textbf{1.22 px} & $1885 \times 721$ \\
+    \midrule
+    \multirow{2}{*}{\texttt{challenging/720p}} & V0 & 718 / 1004 & 91 / 43 & 47.25\% & 32.50 px & $2470 \times 1171$ \\
+     & \textbf{V1} & 719 / 1002 & 92 / 46 & 50.00\% & \textbf{5.73 px} & $2374 \times 1153$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\textbf{Why small numerical differences are expected:} Keypoint counts differ by only 0--3 points due to tiny floating-point rounding differences between CPU and GPU fused multiply-add instructions, and RANSAC uses \texttt{cuRAND} on GPU versus \texttt{mt19937} on CPU. Across 5 out of 6 datasets, V1 achieves an even lower average 4-corner deviation against OpenCV than V0 (for example, dropping from 32.50 px to 5.73 px on the challenging pair, and 1.22 px on Site 3).
+
+\clearpage
+\section{Visual Panorama Results Gallery (V1 vs V0)}
+
+Figure~\ref{fig:gallery} displays the stitched panoramas generated by \textbf{V1 (Basic CUDA)} across all four test scenes at 720p resolution.
+
+\begin{figure}[H]
+  \centering
+  \begin{subfigure}[b]{0.45\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{img/site1_v1.jpg}
+    \caption{Site 1 (Outdoor Courtyard, $2222 \times 1165$) --- Clean alignment along pool and balconies.}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}[b]{0.45\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{img/site2_v1.jpg}
+    \caption{Site 2 (Building Facade, $2462 \times 1291$) --- Repetitive window grid stitched smoothly.}
+  \end{subfigure}
+
+  \vspace{0.25cm}
+
+  \begin{subfigure}[b]{0.45\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{img/site3_v1.jpg}
+    \caption{Site 3 (Indoor Office, $1885 \times 721$) --- Pure horizontal shift, 1.22 px error vs OpenCV.}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}[b]{0.45\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{img/challenging_v1.jpg}
+    \caption{Challenging (Backlit Desk, $2374 \times 1153$) --- Large dark window blind with few corners.}
+  \end{subfigure}
+  \caption{Stitched panorama outputs produced by Version 1 (Basic CUDA) on all four scenes at 720p.}
+  \label{fig:gallery}
+\end{figure}
+
+\textbf{Notes on the Challenging Case:} In the challenging backlit desk scene, almost half of the image is covered by a smooth dark window blind and bright overexposed background where FAST-9 finds almost no corners. As a result, only 92 candidate matches are found (and 50\% are outliers). Even under this hard condition, V1's 2000-trial GPU RANSAC finds 46 consistent inliers and lines up the laptop, dual monitors, and desk objects cleanly (Figure~\ref{fig:v0vsv1}).
+
+\begin{figure}[H]
+  \centering
+  \begin{subfigure}[b]{0.45\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{img/challenging_v0.jpg}
+    \caption{V0 Sequential CPU Output ($2470 \times 1171$)}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}[b]{0.45\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{img/challenging_v1.jpg}
+    \caption{V1 Basic CUDA GPU Output ($2374 \times 1153$)}
+  \end{subfigure}
+  \caption{Direct side-by-side comparison between V0 (CPU) and V1 (GPU) on the challenging 720p scene. Both versions align the scene smoothly with seamless linear feathering.}
+  \label{fig:v0vsv1}
+\end{figure}
+
+\section{Performance Results and Multi-Resolution Scaling}
+
+Table~\ref{tab:stage_timing} breaks down the average runtime (over 5 timed runs after warm-up) for every stage on \texttt{site1\_outdoor} across 720p, 1080p, and 4K.
+
+\begin{table}[H]
+  \centering
+  \caption{Per-stage average runtime (ms) and speedup of V1 over V0 on \texttt{site1\_outdoor} (GTX 1650 Ti, \texttt{-{}-runs 5}).}
+  \label{tab:stage_timing}
+  \scriptsize
+  \setlength{\tabcolsep}{3.5pt}
+  \begin{tabular}{@{} l r r r | r r r | r r r @{}}
+    \toprule
+    & \multicolumn{3}{c|}{\textbf{720p ($1280 \times 720$)}} & \multicolumn{3}{c|}{\textbf{1080p ($1920 \times 1080$)}} & \multicolumn{3}{c}{\textbf{4K ($3840 \times 2160$)}} \\
+    \textbf{Pipeline Stage} & \textbf{V0} & \textbf{V1} & \textbf{Gain} & \textbf{V0} & \textbf{V1} & \textbf{Gain} & \textbf{V0} & \textbf{V1} & \textbf{Gain} \\
+    \midrule
+    Stage 1: Preprocess & 60.930 & 0.665 & 91.6$\times$ & 137.707 & 1.425 & 96.6$\times$ & 556.142 & 5.387 & \textbf{103.2$\times$} \\
+    Stage 2: Keypoints & 83.822 & 0.928 & 90.3$\times$ & 178.252 & 1.362 & 130.9$\times$ & 661.398 & 4.252 & \textbf{155.6$\times$} \\
+    Stage 3: BRIEF & 9.341 & 0.296 & 31.6$\times$ & 11.845 & 0.388 & 30.5$\times$ & 12.550 & 0.696 & 18.0$\times$ \\
+    Stage 4: Matching & 37.375 & 0.473 & 79.0$\times$ & 59.692 & 0.562 & 106.2$\times$ & 59.780 & 0.574 & \textbf{104.2$\times$} \\
+    Stage 5: RANSAC & 3.649 & 1.380 & 2.6$\times$ & 3.328 & 1.141 & 2.9$\times$ & 1.945 & 0.643 & 3.0$\times$ \\
+    Stage 6: Warp/Blend & 45.652 & 5.205 & 8.8$\times$ & 104.071 & 9.888 & 10.5$\times$ & 422.454 & 37.610 & 11.2$\times$ \\
+    \midrule
+    \textbf{Kernel Total (1--6)} & 240.769 & \textbf{8.947} & \textbf{26.9$\times$} & 494.895 & \textbf{14.766} & \textbf{33.5$\times$} & 1714.270 & \textbf{49.162} & \textbf{34.9$\times$} \\
+    Host--Device Transfer & --- & 2.760 & \textit{(23.6\%)} & --- & 5.442 & \textit{(26.9\%)} & --- & 26.559 & \textit{(35.1\%)} \\
+    \midrule
+    \textbf{End-to-End Total} & \textbf{240.769} & \textbf{11.708} & \textbf{20.6$\times$} & \textbf{494.895} & \textbf{20.208} & \textbf{24.5$\times$} & \textbf{1714.270} & \textbf{75.721} & \textbf{22.6$\times$} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Figure~\ref{fig:scaling_chart} visualizes how dramatically V1 reduces total runtime compared to both V0 (CPU) and OpenCV as resolution grows from 720p to 4K, and compares the speedup achieved by each individual stage at 4K.
+
+\begin{figure}[H]
+  \centering
+  \begin{subfigure}[b]{0.48\textwidth}
+    \centering
+    \begin{tikzpicture}
+      \begin{axis}[
+        ybar,
+        bar width=8pt,
+        enlarge x limits=0.25,
+        width=\textwidth,
+        height=6.2cm,
+        ymode=log,
+        ymin=5, ymax=6500,
+        ylabel={Total Time (ms, log scale)},
+        symbolic x coords={720p, 1080p, 4K},
+        xtick=data,
+        legend style={at={(0.5,1.04)}, anchor=south, legend columns=3, font=\scriptsize},
+        point meta=explicit symbolic,
+        nodes near coords,
+        every node near coord/.append style={font=\tiny, rotate=90, anchor=west},
+        ymajorgrids=true,
+        grid style=dashed,
+        tick label style={font=\footnotesize},
+        label style={font=\footnotesize}
+      ]
+        \addplot[fill=warmorange!80, draw=warmorange] coordinates {
+          (720p,240.8) [240.8] (1080p,494.9) [494.9] (4K,1714.3) [1714]
+        };
+        \addplot[fill=tealgreen!75, draw=tealgreen] coordinates {
+          (720p,207.1) [207.1] (1080p,227.2) [227.2] (4K,559.4) [559.4]
+        };
+        \addplot[fill=accentblue!85, draw=navyblue] coordinates {
+          (720p,11.7) [11.7] (1080p,20.2) [20.2] (4K,75.7) [75.7]
+        };
+        \legend{V0 (CPU), OpenCV, V1 (GPU)}
+      \end{axis}
+    \end{tikzpicture}
+    \caption{Total pipeline runtime in ms (lower is better).}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}[b]{0.48\textwidth}
+    \centering
+    \begin{tikzpicture}
+      \begin{axis}[
+        ybar,
+        bar width=14pt,
+        width=\textwidth,
+        height=6.2cm,
+        ymin=0, ymax=185,
+        ylabel={Speedup over V0 ($\times$)},
+        symbolic x coords={S1, S2, S3, S4, S5, S6},
+        xtick=data,
+        nodes near coords,
+        nodes near coords style={font=\scriptsize, anchor=south},
+        ymajorgrids=true,
+        grid style=dashed,
+        tick label style={font=\footnotesize},
+        label style={font=\footnotesize}
+      ]
+        \addplot[fill=accentblue!80, draw=navyblue] coordinates {
+          (S1,103.2) (S2,155.6) (S3,18.0) (S4,104.2) (S5,3.0) (S6,11.2)
+        };
+      \end{axis}
+    \end{tikzpicture}
+    \caption{Per-stage V1 speedup over V0 at 4K.}
+  \end{subfigure}
+  \caption{Multi-resolution runtime comparison (V0, OpenCV, and V1) and per-stage 4K speedup on \texttt{site1\_outdoor}.}
+  \label{fig:scaling_chart}
+\end{figure}
+
+Table~\ref{tab:all_sites} summarizes end-to-end speedups across all six datasets. Even as an unoptimized first CUDA version, V1 runs \textbf{20.56$\times$ to 34.51$\times$ faster than V0} and \textbf{7.39$\times$ to 27.13$\times$ faster than OpenCV}.
+
+\begin{table}[H]
+  \centering
+  \caption{End-to-end pipeline runtime and speedup across all 6 datasets (\texttt{-{}-runs 5}).}
+  \label{tab:all_sites}
+  \scriptsize
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{@{} l r r r r c c @{}}
+    \toprule
+    \textbf{Dataset} & \textbf{V0 Avg (ms)} & \textbf{V1 Avg (ms)} & \textbf{V1 Min (ms)} & \textbf{OpenCV (ms)} & \textbf{V1 vs V0} & \textbf{V1 vs OCV} \\
+    \midrule
+    \texttt{site1\_outdoor/720p} & 240.769 & 11.708 & 10.750 & 207.140 & \textbf{20.56$\times$} & 17.69$\times$ \\
+    \texttt{site1\_outdoor/1080p} & 494.895 & 20.208 & 19.633 & 227.177 & \textbf{24.49$\times$} & 11.24$\times$ \\
+    \texttt{site1\_outdoor/4k} & 1714.270 & 75.721 & 61.160 & 559.376 & \textbf{22.64$\times$} & 7.39$\times$ \\
+    \texttt{site2\_building/720p} & 290.765 & 11.383 & 10.754 & 169.957 & \textbf{25.54$\times$} & 14.93$\times$ \\
+    \texttt{site3\_indoor/720p} & 227.103 & 6.580 & 6.517 & 178.535 & \textbf{34.51$\times$} & 27.13$\times$ \\
+    \texttt{challenging/720p} & 274.199 & 9.329 & 9.159 & 170.091 & \textbf{29.39$\times$} & 18.23$\times$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{keybox}{Key Takeaway from V1 Scaling}
+Stages 1, 2, and 4 already achieve \textbf{103$\times$--155$\times$ speedups} at 4K because they have massive pixel-level or bit-level parallelism. However, overall end-to-end speedup is capped at \textbf{22.64$\times$} because \textbf{Stage 6 (11.2$\times$ speedup)} and \textbf{Host--Device Memory Transfers (35.1\% of total time)} now dominate the timeline.
+\end{keybox}
+
+% ============================================================================
+% CHAPTER 5: V1 PROFILING AND BOTTLENECKS
+% ============================================================================
+\chapter{V1 Profiling and Bottlenecks}
+
+\section{NVIDIA Nsight Systems (\texttt{nsys}) Profiling at 4K}
+
+To verify exactly where the GPU spends time in V1, we profiled the 4K benchmark (\texttt{site1\_outdoor/4k}, 6 total runs = 1 warm-up + 5 measured runs) with \texttt{nsys profile -{}-trace=cuda -{}-stats=true}. Table~\ref{tab:nsys} lists the top CUDA kernels and memory copy totals reported by \texttt{nsys}.
+
+\begin{table}[H]
+  \centering
+  \caption{Nsight Systems (\texttt{nsys}) GPU kernel and memory transfer summary for V1 at 4K (6 iterations).}
+  \label{tab:nsys}
+  \scriptsize
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{@{} l c r r r @{}}
+    \toprule
+    \textbf{GPU Kernel / Operation} & \textbf{Calls} & \textbf{Total (ms)} & \textbf{Avg / Call (ms)} & \textbf{Share} \\
+    \midrule
+    \texttt{v1::warpBlendKernel} (Stage 6) & 6 & 213.434 & 35.572 & \textbf{77.5\%} of kernels \\
+    \texttt{v1::boxBlurKernel} (Stage 1) & 12 & 25.042 & 2.087 & 9.1\% of kernels \\
+    \texttt{v1::fastCornerKernel} (Stage 2) & 12 & 14.577 & 1.215 & 5.3\% of kernels \\
+    \texttt{v1::rgbToGrayKernel} (Stage 1) & 12 & 5.030 & 0.419 & 1.8\% of kernels \\
+    \texttt{v1::nmsKernel} (Stage 2) & 12 & 4.944 & 0.412 & 1.8\% of kernels \\
+    All other kernels (Stages 2--5 combined) & 132 & 12.419 & --- & 4.5\% of kernels \\
+    \midrule
+    \textbf{Total GPU Kernel Execution} & \textbf{186} & \textbf{275.446} & \textbf{45.908 / run} & \textbf{69.3\%} of GPU work \\
+    \midrule
+    \texttt{cudaMemcpy} Host-to-Device (298.6 MB) & 24 & 74.858 & 12.476 / run & 61.3\% of copies \\
+    \texttt{cudaMemcpy} Device-to-Host (409.6 MB) & 36 & 47.303 & 7.884 / run & 38.7\% of copies \\
+    \textbf{Total GPU Memory Copies} & \textbf{60} & \textbf{122.164} & \textbf{20.361 / run} & \textbf{30.7\%} of GPU work \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Figure~\ref{fig:v1_breakdown} illustrates the percentage of V1's 4K pipeline time spent in each part. Together, just two parts---\textbf{Stage 6 Warping \& Blending (49.67\%)} and \textbf{Host--Device Transfer (35.07\%)}---make up \textbf{84.74\%} of the entire runtime.
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[
+      xbar,
+      bar width=13pt,
+      width=0.72\textwidth,
+      height=4.8cm,
+      xmin=0, xmax=62,
+      xlabel={Share of V1 Total Time at 4K (\%)},
+      symbolic y coords={Stages 3--5 Combined, Stage 2: Keypoints, Stage 1: Preprocess, Host--Device Transfer, Stage 6: Warp \& Blend},
+      ytick=data,
+      nodes near coords={\pgfmathprintnumber{\pgfplotspointmeta}\%},
+      nodes near coords style={font=\footnotesize, anchor=west},
+      xmajorgrids=true,
+      grid style=dashed,
+      tick label style={font=\footnotesize},
+      label style={font=\footnotesize}
+    ]
+      \addplot[fill=accentblue!80, draw=navyblue] coordinates {
+        (2.53,Stages 3--5 Combined)
+        (5.61,Stage 2: Keypoints)
+        (7.11,Stage 1: Preprocess)
+        (35.07,Host--Device Transfer)
+        (49.67,Stage 6: Warp \& Blend)
+      };
+    \end{axis}
+  \end{tikzpicture}
+  \caption{Breakdown of V1 end-to-end execution time at 4K (\texttt{site1\_outdoor/4k}, total = 75.721 ms). Stage 6 and Host--Device transfers account for 84.74\% of total runtime.}
+  \label{fig:v1_breakdown}
+\end{figure}
+
+\section{Main Bottlenecks Identified in V1}
+
+Based directly on the benchmark tables and \texttt{nsys} profile above, three clear bottlenecks limit V1's performance:
+
+\begin{enumerate}[leftmargin=1.8em]
+  \item \textbf{Slow Pageable Host--Device Transfers (26.559 ms / 35.07\% at 4K):}
+  V1 stores the input images and output panorama in normal CPU memory (\emph{pageable memory}). Because the GPU cannot read pageable memory directly, the CUDA driver must first copy every byte on the CPU into a hidden temporary buffer before sending it over PCIe. Moving two 4K input images (49.8 MB) and one stitched panorama (68.3 MB) pays double host-memory traffic.
+
+  \item \textbf{Heavy Stage 6 Warping Kernel (37.610 ms / 49.67\% of total time; 77.5\% of all GPU kernels):}
+  At 4K, the stitched canvas has over 22.7 million pixels ($6611 \times 3442$). In \texttt{v1::warpBlendKernel}, every thread computes two costly 64-bit floating-point (\texttt{double}) divisions (\texttt{nx / w} and \texttt{ny / w}), recomputes bilinear weights inside the 3-channel RGB loop, reads \texttt{H\_inv} without constant caching, and processes only one pixel per thread.
+
+  \item \textbf{Repeated Global Memory Reads in Stage 1 (7.11\%) and Stage 2 (5.61\%):}
+  Stage 1 runs two separate kernels (\texttt{rgbToGrayKernel} and \texttt{boxBlurKernel}), writing and reading a full intermediate grayscale image in slow VRAM. Furthermore, both \texttt{boxBlurKernel} ($5 \times 5$ window = 25 reads/pixel) and \texttt{fastCornerKernel} (17 reads/pixel) read overlapping neighbor pixels directly from global memory instead of reusing them in fast on-chip shared memory.
+\end{enumerate}
+
+We address Bottleneck~1 first in \textbf{Version 2} (Chapter~6): optimizing transfers keeps all GPU math unchanged, guaranteeing bit-exact output parity before kernel rewrites in Version~3.
+
+% ============================================================================
+% CHAPTER 6: V2 DIRECT PINNED HOST MEMORY
+% ============================================================================
+\chapter{V2 Direct Pinned Host Memory}
+
+\section{Bottleneck from V1}
+
+Profiling Version 1 in Chapter~5 revealed that \textbf{Host--Device Memory Transfers} consume \textbf{21.7\% to 35.1\%} of total runtime across our datasets. At 4K (\texttt{site1\_outdoor/4k}), V1 spends \textbf{26.559 ms} (35.07\% of total time) simply copying image bytes back and forth over the PCIe bus:
+\begin{itemize}[leftmargin=1.8em]
+  \item \textbf{Host-to-Device (H2D):} Two $3840 \times 2160 \times 3$ RGB input photos ($\approx 49.77\text{ MB}$) plus the small blur kernel and BRIEF pattern tables. In \texttt{nsys}, V1 averaged \textbf{12.476 ms/run}, achieving only \textbf{3.99 GB/s}.
+  \item \textbf{Device-to-Host (D2H):} One stitched $6611 \times 3442 \times 3$ RGB panorama ($\approx 68.27\text{ MB}$) plus the small homography matrix $H$ and inlier count. In \texttt{nsys}, V1 averaged \textbf{7.884 ms/run} (\textbf{8.66 GB/s}).
+\end{itemize}
+
+Why are these copies so slow in V1? Because V1 allocates \texttt{Image::data} with normal C++ \texttt{new uint8\_t[]} (\emph{pageable host memory}). The operating system is allowed to move pageable memory pages around in physical RAM (or swap them to disk) at any moment. Because the GPU's Direct Memory Access (DMA) engine requires fixed physical addresses, the CUDA driver cannot read pageable memory directly. Instead, during every \texttt{cudaMemcpy}, CUDA silently allocates a hidden temporary buffer in pinned RAM and uses the CPU to copy every byte a second time before PCIe DMA can start (Figure~\ref{fig:v2_pinned_diagram}, top).
+
+\begin{figure}[H]
+  \centering
+  \resizebox{\textwidth}{!}{%
+  \begin{tikzpicture}[
+    mem/.style={rectangle, rounded corners=4pt, draw=navyblue, fill=softblue,
+                thick, minimum width=3.4cm, minimum height=1.15cm,
+                align=center, font=\footnotesize},
+    stage/.style={rectangle, rounded corners=4pt, draw=warmorange, fill=warmorange!12,
+                  thick, minimum width=3.6cm, minimum height=1.15cm,
+                  align=center, font=\footnotesize},
+    pinned/.style={rectangle, rounded corners=4pt, draw=tealgreen, fill=tealgreen!12,
+                   thick, minimum width=3.4cm, minimum height=1.15cm,
+                   align=center, font=\footnotesize},
+    gpu/.style={rectangle, rounded corners=4pt, draw=accentblue, fill=accentblue!16,
+                thick, minimum width=2.9cm, minimum height=1.15cm,
+                align=center, font=\footnotesize\bfseries},
+    arr/.style={-{Stealth[length=2.6mm]}, thick},
+    lbl/.style={font=\scriptsize\bfseries, align=center}
+  ]
+    % Row 1: V1 Pageable
+    \node[font=\small\bfseries, color=warmorange, anchor=east] (t1) at (-0.25, 0) {V1 (Pageable):};
+    \node[mem, right=0.25cm of t1] (v1host) {\textbf{CPU Pageable RAM}\\(\texttt{new uint8\_t[]})};
+    \node[stage, right=2.45cm of v1host] (v1stage) {\textbf{Hidden CUDA Buffer}\\(Driver Pinned Copy)};
+    \node[gpu, right=2.35cm of v1stage] (v1gpu) {GPU VRAM\\(\texttt{d\_rgb\_*})};
+
+    \draw[arr, color=warmorange] (v1host.east) -- node[above=2pt, lbl, color=warmorange] {1. Extra\\CPU Copy} (v1stage.west);
+    \draw[arr, color=navyblue] (v1stage.east) -- node[above=2pt, lbl, color=navyblue] {2. PCIe\\DMA} (v1gpu.west);
+
+    % Row 2: V2 Direct Pinned
+    \node[font=\small\bfseries, color=tealgreen, anchor=east] (t2) at (-0.25, -2.0) {V2 (Pinned):};
+    \node[pinned, right=0.25cm of t2] (v2host) {\textbf{CPU Pinned RAM}\\(\texttt{cudaMallocHost})};
+    \node[gpu] (v2gpu) at (v1gpu |- v2host) {GPU VRAM\\(\texttt{d\_rgb\_*})};
+
+    \draw[arr, color=tealgreen, very thick] (v2host.east) -- node[above=2pt, lbl, color=tealgreen] {Direct PCIe DMA\\(Zero Extra CPU Copy --- Up to 2.4$\times$ Faster)} (v2gpu.west);
+  \end{tikzpicture}%
+  }
+  \caption{How V1 (pageable host memory) pays an extra hidden CPU copy per transfer, whereas V2 (direct pinned memory via \texttt{cudaMallocHost}) streams data directly between host RAM and GPU VRAM via PCIe DMA.}
+  \label{fig:v2_pinned_diagram}
+\end{figure}
+
+\section{Optimization Idea (Direct Pinned Memory)}
+
+The idea behind \textbf{Version 2} is simple: allocate the host memory that talks to the GPU directly in \textbf{page-locked (pinned) memory} using \texttt{cudaMallocHost}. Pinning tells the operating system to keep those memory pages fixed in physical RAM, allowing the GPU's DMA controller to transfer bytes directly over PCIe at full hardware speed without any hidden CPU staging copy (Figure~\ref{fig:v2_pinned_diagram}, bottom).
+
+One practical detail is critical: we must allocate the images \textbf{directly} in pinned memory rather than loading them into normal pageable RAM and copying them into a separate pinned buffer later. Copying from pageable RAM to a pinned buffer inside the pipeline would simply repeat the exact extra CPU copy that CUDA was already doing behind the scenes.
+
+To isolate the exact impact of this optimization, Version~2 follows two strict design rules:
+\begin{enumerate}[leftmargin=1.8em]
+  \item \textbf{Direct Pinned Images and Transfer Buffers:} Both input photos (\texttt{left}, \texttt{right}), the stitched output canvas (\texttt{panorama}), and all four small host transfer buffers (\texttt{h\_blur\_kernel}, \texttt{h\_patterns}, \texttt{h\_best\_H}, \texttt{h\_best\_inliers}) are allocated directly with \texttt{cudaMallocHost}.
+  \item \textbf{Unchanged GPU Compute Kernels:} All six pipeline stages invoke the exact same \texttt{v1::*} CUDA kernels as Version~1. Because not a single arithmetic instruction changes, V2 must produce \textbf{byte-for-byte identical} output to V1.
+\end{enumerate}
+
+\section{Implementation Changes}
+
+Implementing Version 2 required small, clean edits across three source files while keeping V0 and V1 completely untouched:
+
+\begin{itemize}[leftmargin=1.8em]
+  \item \textbf{\texttt{src/common.h}:} Extended the \texttt{Image} struct with a \texttt{bool is\_pinned} flag and an optional \texttt{pinned = false} parameter in its constructor. When \texttt{pinned} is \texttt{true}, it allocates \texttt{data} with \texttt{cudaMallocHost}; \texttt{release()} calls \texttt{cudaFreeHost} when freeing pinned images. Move construction and move assignment transfer \texttt{is\_pinned} ownership with zero extra copies.
+  \item \textbf{\texttt{src/main.cu}:} Updated \texttt{loadImageRGB(path, img, version >= 2)} so that when running \texttt{-{}-version 2} (or higher), decoded pixels are placed directly into a pinned \texttt{Image} buffer once at load time, and wired \texttt{case 2} in \texttt{dispatchVersion} to call \texttt{run\_v2\_optimized}.
+  \item \textbf{\texttt{src/v2/v2\_optimized.cu}:} Allocates the small host transfer buffers (\texttt{h\_blur\_kernel}, \texttt{h\_patterns}, \texttt{h\_best\_H}, \texttt{h\_best\_inliers}) directly with \texttt{cudaMallocHost} (RANSAC samples are already generated on-GPU via \texttt{cuRAND}, so no host sample buffer is needed). In Stage~6, the output canvas is created directly as \texttt{panorama = Image(out\_w, out\_h, 3, true)} before the D2H \texttt{cudaMemcpy}, and all temporary pinned buffers are freed via \texttt{cudaFreeHost}.
+\end{itemize}
+
+\noindent\begin{minipage}{\textwidth}
+\begin{lstlisting}[caption={Direct pinned \texttt{Image} support in \texttt{src/common.h} and pinned D2H panorama transfer in \texttt{src/v2/v2\_optimized.cu}.}]
+// src/common.h: Image supports pageable (V0/V1) and pinned (V2+) RAM
+Image(int w, int h, int c, bool pinned = false)
+    : width(w), height(h), channels(c), is_pinned(pinned) {
+    size_t bytes = (size_t)w * h * c;
+    if (is_pinned) {
+        if (cudaMallocHost(&data, bytes) != cudaSuccess)
+            throw runtime_error("cudaMallocHost failed");
+    } else {
+        data = new uint8_t[bytes]();
+    }
+}
+void release() {
+    if (data) {
+        if (is_pinned) cudaFreeHost(data); else delete[] data;
+        data = nullptr;
+    }
+    width = height = channels = 0; is_pinned = false;
+}
+
+// src/v2/v2_optimized.cu: Direct pinned D2H copy of final panorama
+panorama = Image(out_w, out_h, 3, true); // pinned via cudaMallocHost
+gpu_timer.Start();
+CHECK_CUDA(cudaMemcpy(panorama.data, d_panorama, out_bytes,
+                      cudaMemcpyDeviceToHost));
+gpu_timer.Stop();
+timing.transfer_ms += gpu_timer.Elapsed();
+\end{lstlisting}
+\end{minipage}
+
+\section{Results and Verification (V2 vs V1 and V0)}
+
+\subsection{Correctness Verification (Byte-for-Byte Parity with V1)}
+
+Every dataset was run with \texttt{-{}-version 2 -{}-runs 5} and checked against V1's output file using the Linux binary comparison tool (\texttt{cmp -s}). Across \textbf{all 6 datasets}---\texttt{site1\_outdoor} (720p, 1080p, 4K), \texttt{site2\_building}, \texttt{site3\_indoor}, and \texttt{challenging}:
+\begin{itemize}[leftmargin=1.8em]
+  \item \textbf{Binary File Parity:} \textbf{100\% IDENTICAL} (0 bytes difference on every output JPEG).
+  \item \textbf{Pipeline Counts \& Homography:} Exact same keypoint counts, candidate matches, RANSAC inliers, homography matrix $H$, panorama dimensions, and OpenCV 4-corner transfer deviation as reported for V1 in Table~\ref{tab:correctness}. Visual outputs are therefore identical to Figures~\ref{fig:gallery}--\ref{fig:v0vsv1}.
+\end{itemize}
+
+\subsection{Host--Device Transfer Speedup and \texttt{nsys} Telemetry}
+
+Table~\ref{tab:v2_transfer} compares measured Host--Device transfer times between V1 and V2 across all six datasets. Direct pinned host memory cuts transfer time by \textbf{40.7\% to 58.8\%} (\textbf{1.69$\times$ to 2.43$\times$ faster}) on every single dataset. At 4K, transfer time drops from \textbf{26.559 ms} (35.07\% of V1 total time) down to \textbf{10.948 ms} (21.58\% of V2 total time)---saving \textbf{15.611 ms} per run.
+
+\begin{table}[H]
+  \centering
+  \caption{Host--Device Transfer time comparison (ms): V1 (pageable) vs V2 (direct pinned), \texttt{-{}-runs 5}.}
+  \label{tab:v2_transfer}
+  \scriptsize
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{@{} l r r r c c c @{}}
+    \toprule
+    \textbf{Dataset} & \textbf{V1 Avg} & \textbf{V2 Avg} & \textbf{V2 Min} & \textbf{Speedup} & \textbf{Saved} & \textbf{Share (V1 $\to$ V2)} \\
+    \midrule
+    \texttt{site1\_outdoor/720p} & 2.760 & \textbf{1.172} & 1.080 & \textbf{2.35$\times$} & $-57.5\%$ & 23.6\% $\to$ 12.1\% \\
+    \texttt{site1\_outdoor/1080p} & 5.442 & \textbf{2.697} & 2.407 & \textbf{2.02$\times$} & $-50.4\%$ & 26.9\% $\to$ 14.5\% \\
+    \texttt{site1\_outdoor/4k} & 26.559 & \textbf{10.948} & 10.215 & \textbf{2.43$\times$} & $-58.8\%$ & 35.1\% $\to$ 21.6\% \\
+    \texttt{site2\_building/720p} & 2.635 & \textbf{1.402} & 1.216 & \textbf{1.88$\times$} & $-46.8\%$ & 23.2\% $\to$ 13.2\% \\
+    \texttt{site3\_indoor/720p} & 1.852 & \textbf{0.997} & 0.843 & \textbf{1.86$\times$} & $-46.2\%$ & 28.2\% $\to$ 17.5\% \\
+    \texttt{challenging/720p} & 2.026 & \textbf{1.201} & 1.109 & \textbf{1.69$\times$} & $-40.7\%$ & 21.7\% $\to$ 13.4\% \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+To confirm the hardware DMA improvement independently of our CUDA event timers, we profiled V2 at 4K with \texttt{nsys profile -{}-trace=cuda -{}-stats=true} (6 iterations: 1 warm-up + 5 measured runs). Table~\ref{tab:v2_nsys_mem} compares the exact GPU memory copy telemetry reported by \texttt{nsys}. Effective H2D bandwidth jumped \textbf{2.42$\times$} from \textbf{3.99 GB/s} to \textbf{9.65 GB/s}, and D2H bandwidth reached \textbf{12.51 GB/s} (\textbf{1.45$\times$} faster), nearly saturating the practical PCIe Gen3 $\times$16 transfer limit.
+
+\begin{table}[H]
+  \centering
+  \caption{Nsight Systems (\texttt{nsys}) 4K \texttt{cudaMemcpy} comparison across 6 runs (V1 vs V2).}
+  \label{tab:v2_nsys_mem}
+  \scriptsize
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{@{} l c r r r r c @{}}
+    \toprule
+    \textbf{Memory Operation (6 Runs)} & \textbf{Calls} & \textbf{V1 Total (ms)} & \textbf{V2 Total (ms)} & \textbf{V1 BW} & \textbf{V2 BW} & \textbf{Speedup} \\
+    \midrule
+    \texttt{cudaMemcpy} H2D (298.6 MB) & 24 & 74.858 & \textbf{30.933} & 3.99 GB/s & \textbf{9.65 GB/s} & \textbf{2.42$\times$} \\
+    \texttt{cudaMemcpy} D2H (409.6 MB) & 36 & 47.303 & \textbf{32.735} & 8.66 GB/s & \textbf{12.51 GB/s} & \textbf{1.45$\times$} \\
+    \midrule
+    \textbf{Total GPU Copies (708.2 MB)} & \textbf{60} & \textbf{122.164} & \textbf{63.672} & \textbf{5.80 GB/s} & \textbf{11.12 GB/s} & \textbf{1.92$\times$} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{End-to-End Performance Scaling (V0 vs V1 vs V2)}
+
+Figure~\ref{fig:v2_scaling} shows how V2 improves both Host--Device transfer time and end-to-end runtime as resolution grows from 720p to 4K on \texttt{site1\_outdoor}, while Table~\ref{tab:v2_all_sites} summarizes full end-to-end speedups against V0, V1, and OpenCV across all six datasets.
+
+\begin{figure}[H]
+  \centering
+  \begin{subfigure}[b]{0.48\textwidth}
+    \centering
+    \begin{tikzpicture}
+      \begin{axis}[
+        ybar=4pt,
+        bar width=12pt,
+        width=\textwidth,
+        height=5.4cm,
+        ymin=0, ymax=33,
+        ylabel={Transfer Time (ms)},
+        symbolic x coords={720p, 1080p, 4K},
+        xtick=data,
+        enlarge x limits=0.28,
+        legend style={at={(0.04,0.96)}, anchor=north west, font=\scriptsize},
+        ymajorgrids=true,
+        grid style=dashed,
+        nodes near coords={\pgfmathprintnumber[fixed,precision=1]{\pgfplotspointmeta}},
+        nodes near coords style={font=\scriptsize, anchor=south},
+        tick label style={font=\footnotesize},
+        label style={font=\footnotesize}
+      ]
+        \addplot[fill=warmorange!80, draw=warmorange!90!black] coordinates {(720p,2.760) (1080p,5.442) (4K,26.559)};
+        \addplot[fill=tealgreen!80, draw=tealgreen!90!black] coordinates {(720p,1.172) (1080p,2.697) (4K,10.948)};
+        \legend{V1 (Pageable), V2 (Pinned)}
+      \end{axis}
+    \end{tikzpicture}
+    \caption{Host--Device Transfer Time}
+    \label{fig:v2_scaling_tr}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}[b]{0.48\textwidth}
+    \centering
+    \begin{tikzpicture}
+      \begin{axis}[
+        ybar=4pt,
+        bar width=12pt,
+        width=\textwidth,
+        height=5.4cm,
+        ymin=0, ymax=92,
+        ylabel={Total Pipeline Time (ms)},
+        symbolic x coords={720p, 1080p, 4K},
+        xtick=data,
+        enlarge x limits=0.28,
+        legend style={at={(0.04,0.96)}, anchor=north west, font=\scriptsize},
+        ymajorgrids=true,
+        grid style=dashed,
+        nodes near coords={\pgfmathprintnumber[fixed,precision=1]{\pgfplotspointmeta}},
+        nodes near coords style={font=\scriptsize, anchor=south},
+        tick label style={font=\footnotesize},
+        label style={font=\footnotesize}
+      ]
+        \addplot[fill=accentblue!80, draw=navyblue] coordinates {(720p,11.708) (1080p,20.208) (4K,75.721)};
+        \addplot[fill=tealgreen!80, draw=tealgreen!90!black] coordinates {(720p,9.718) (1080p,18.613) (4K,50.742)};
+        \legend{V1 Total, V2 Total}
+      \end{axis}
+    \end{tikzpicture}
+    \caption{End-to-End Pipeline Runtime}
+    \label{fig:v2_scaling_tot}
+  \end{subfigure}
+  \caption{V1 vs V2 comparison on \texttt{site1\_outdoor} across 720p, 1080p, and 4K (\texttt{-{}-runs 5}, average ms). Pinned memory delivers its biggest end-to-end gain at 4K where 118 MB of image data cross PCIe every run.}
+  \label{fig:v2_scaling}
+\end{figure}
+
+\begin{table}[H]
+  \centering
+  \caption{End-to-end runtime (ms) and speedup across all 6 datasets: V0 vs V1 vs V2 (\texttt{-{}-runs 5}).}
+  \label{tab:v2_all_sites}
+  \scriptsize
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{@{} l r r r r c c c @{}}
+    \toprule
+    \textbf{Dataset} & \textbf{V0 Avg} & \textbf{V1 Avg} & \textbf{V2 Avg} & \textbf{V2 Min} & \textbf{V2 vs V1} & \textbf{V2 vs V0} & \textbf{V2 vs OCV} \\
+    \midrule
+    \texttt{site1\_outdoor/720p} & 240.769 & 11.708 & \textbf{9.718} & 9.521 & \textbf{1.20$\times$} & \textbf{24.78$\times$} & 16.15$\times$ \\
+    \texttt{site1\_outdoor/1080p} & 494.895 & 20.208 & \textbf{18.613} & 18.341 & \textbf{1.09$\times$} & \textbf{26.59$\times$} & 9.21$\times$ \\
+    \texttt{site1\_outdoor/4k} & 1714.270 & 75.721 & \textbf{50.742} & 49.801 & \textbf{1.49$\times$} & \textbf{33.78$\times$} & 5.18$\times$ \\
+    \texttt{site2\_building/720p} & 290.765 & 11.383 & \textbf{10.603} & 10.006 & \textbf{1.07$\times$} & \textbf{27.42$\times$} & 14.60$\times$ \\
+    \texttt{site3\_indoor/720p} & 227.103 & 6.580 & \textbf{5.707} & 5.438 & \textbf{1.15$\times$} & \textbf{39.79$\times$} & 24.37$\times$ \\
+    \texttt{challenging/720p} & 274.199 & 9.329 & \textbf{8.968} & 8.476 & \textbf{1.04$\times$} & \textbf{30.58$\times$} & 16.34$\times$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{Analysis and Remaining Bottlenecks}
+
+\subsection{Did the Speedup Match Expectations?}
+
+\textbf{Yes.} Removing the hidden CPU staging copy cut Host--Device transfer time by \textbf{40.7\%--58.8\%} across all six datasets and nearly doubled total PCIe throughput in \texttt{nsys} (\textbf{5.80 $\to$ 11.12 GB/s}, \textbf{1.92$\times$} faster). Three practical observations explain the measured behavior:
+
+\begin{enumerate}[leftmargin=1.8em]
+  \item \textbf{Why 4K gains much more than 720p:} At 720p, the two input photos and stitched panorama total only $\sim$13--16 MB, so transfers take under 2.8 ms in V1. Halving transfer time saves $\sim$0.8--1.6 ms (a modest \textbf{1.04$\times$--1.20$\times$} total gain). At 4K, however, \textbf{118 MB} of RGB pixels cross PCIe every run (49.77 MB H2D + 68.27 MB D2H), so pinned memory delivers a strong \textbf{1.49$\times$} average speedup (\textbf{75.721 $\to$ 50.742 ms}) and raises speedup over V0 from \textbf{22.64$\times$} to \textbf{33.78$\times$}.
+  \item \textbf{Isolating pure transfer gain from laptop GPU clock variance:} Because V2 executes the exact same \texttt{v1::*} compute kernels, the true algorithmic improvement comes purely from faster transfers. Comparing minimum-run times at 4K confirms this cleanly: V1's best run (\textbf{61.160 ms}) vs V2's best run (\textbf{49.801 ms}, \textbf{1.23$\times$}) differs by \textbf{11.359 ms}, which closely matches the \textbf{10.289 ms} minimum-transfer reduction (20.504 $\to$ 10.215 ms). The slightly higher average difference (1.49$\times$) includes normal laptop GPU boost-clock variation between standalone runs.
+  \item \textbf{Real-world trade-off of \texttt{cudaHostAlloc}:} In \texttt{nsys}'s CUDA API summary (outside timed stages), \texttt{cudaHostAlloc} took \textbf{221.466 ms} across 32 calls (and \texttt{cudaFreeHost} took \textbf{39.736 ms}) because locking physical pages involves OS kernel overhead. In real applications (e.g., video stitching), pinned buffers should be \textbf{allocated once and reused across frames} so allocation cost is paid only at startup.
+\end{enumerate}
+
+\subsection{Updated 4K Bottleneck Profile (Motivating V3)}
+
+With transfers nearly cut in half, compute kernels now take \textbf{78.42\%} of V2's 4K pipeline time (\textbf{82.1\%} of GPU work in \texttt{nsys}: 292.6 ms kernels vs 63.7 ms copies across 6 runs). Table~\ref{tab:v2_4k_stages} and Figure~\ref{fig:v2_breakdown} show V2's 4K stage breakdown.
+
+\begin{table}[H]
+  \centering
+  \vspace{-4pt}
+  \caption{V2 per-stage execution time (ms) at 4K (\texttt{site1\_outdoor/4k}, \texttt{-{}-runs 5}) vs V1.}
+  \label{tab:v2_4k_stages}
+  \scriptsize
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{@{} l r r r r l @{}}
+    \toprule
+    \textbf{Pipeline Stage} & \textbf{V1 Avg} & \textbf{V2 Avg} & \textbf{V2 Min} & \textbf{V2 Share} & \textbf{V2 \texttt{nsys} Kernels} \\
+    \midrule
+    Stage 1: Preprocessing & 5.387 & 4.243 & 4.094 & 8.36\% & 11.1\% (Blur + Gray) \\
+    Stage 2: Keypoint Detection & 4.252 & 3.323 & 3.107 & 6.55\% & 7.5\% (FAST + NMS + Sort) \\
+    Stage 3: BRIEF Description & 0.696 & 0.553 & 0.551 & 1.09\% & 1.2\% \\
+    Stage 4: Feature Matching & 0.574 & 0.446 & 0.425 & 0.88\% & 1.1\% \\
+    Stage 5: Homography (RANSAC) & 0.643 & 0.581 & 0.499 & 1.14\% & 1.2\% \\
+    Stage 6: Warping \& Blending & 37.610 & \textbf{30.648} & 29.428 & \textbf{60.40\%} & \textbf{77.9\%} (\texttt{warpBlend}) \\
+    Host--Device Transfer & 26.559 & \textbf{10.948} & 10.215 & \textbf{21.58\%} & --- (63.7 ms / 6 runs) \\
+    \midrule
+    \textbf{Total Pipeline Time} & \textbf{75.721} & \textbf{50.742} & \textbf{49.801} & \textbf{100.00\%} & \textbf{100.0\%} (292.6 ms) \\
+    \bottomrule
+  \end{tabular}
+  \vspace{-4pt}
+\end{table}
+
+\begin{figure}[H]
+  \centering
+  \vspace{-4pt}
+  \begin{tikzpicture}
+    \begin{axis}[
+      xbar,
+      bar width=10pt,
+      width=0.72\textwidth,
+      height=3.8cm,
+      xmin=0, xmax=75,
+      xlabel={Share of V2 Total Time at 4K (\%)},
+      symbolic y coords={Stages 3--5 Combined, Stage 2: Keypoints, Stage 1: Preprocess, Host--Device Transfer, Stage 6: Warp \& Blend},
+      ytick=data,
+      nodes near coords={\pgfmathprintnumber[fixed,fixed zerofill,precision=2]{\pgfplotspointmeta}\%},
+      nodes near coords style={font=\scriptsize, anchor=west},
+      xmajorgrids=true,
+      grid style=dashed,
+      tick label style={font=\scriptsize},
+      label style={font=\scriptsize}
+    ]
+      \addplot[fill=tealgreen!80, draw=tealgreen!90!black] coordinates {
+        (3.11,Stages 3--5 Combined)
+        (6.55,Stage 2: Keypoints)
+        (8.36,Stage 1: Preprocess)
+        (21.58,Host--Device Transfer)
+        (60.40,Stage 6: Warp \& Blend)
+      };
+    \end{axis}
+  \end{tikzpicture}
+  \vspace{-4pt}
+  \caption{Breakdown of V2 end-to-end execution time at 4K (\texttt{site1\_outdoor/4k}, total = 50.742 ms). Stage 6 Warping \& Blending alone now dominates at 60.40\% of total runtime.}
+  \label{fig:v2_breakdown}
+\end{figure}
+
+\begin{keybox}{Key Takeaway from V2: Compute Kernels Are Now the Primary Bottleneck}
+With transfer share cut from \textbf{35.07\%} to \textbf{21.58\%}, three compute-heavy stages now make up \textbf{75.31\%} of 4K time: \textbf{Stage 6 (60.40\% / 77.9\% of GPU kernels)}, \textbf{Stage 1 (8.36\%)}, and \textbf{Stage 2 (6.55\%)}, while Stages 3--5 take only \textbf{3.11\%}. Optimizing Stages 1, 2, and 6 is the clear target for \textbf{Version 3}.
+\end{keybox}
+
+% ============================================================================
+% CHAPTER 7: CONCLUSION AND NEXT STEPS
+% ============================================================================
+\chapter{Conclusion and Next Steps}
+
+\section{Overall Progress (V0 to V2)}
+
+Across our first three versions, we followed a strict measure-optimize-verify workflow:
+\begin{itemize}[leftmargin=1.8em, itemsep=1pt, topsep=2pt]
+  \item \textbf{V0 (Sequential CPU Baseline):} Single-threaded C++17 reference taking \textbf{1714.270 ms} at 4K, where pixel-level Stages 1, 2, and 6 consume \textbf{95.67\%} of runtime.
+  \item \textbf{V1 (Basic CUDA GPU):} Ported all six stages to CUDA---including GPU-side \texttt{cuRAND} RANSAC---reaching \textbf{75.721 ms} at 4K (\textbf{22.64$\times$} over V0; \textbf{20.56$\times$--34.51$\times$} across all datasets) with verified accuracy.
+  \item \textbf{V2 (Direct Pinned Host Memory):} Allocated images and host buffers directly via \texttt{cudaMallocHost}, cutting transfers \textbf{1.69$\times$--2.43$\times$} (\textbf{12.51 GB/s} D2H in \texttt{nsys}), lowering 4K time to \textbf{50.742 ms} (\textbf{33.78$\times$} over V0; \textbf{24.78$\times$--39.79$\times$} overall), and keeping \textbf{byte-for-byte identical} output to V1.
+\end{itemize}
+
+\section{Updated Optimization Roadmap (V3 and V4)}
+
+Table~\ref{tab:roadmap} summarizes our completed progress through V2 and our evidence-driven plan for V3 and V4 based on V2's updated 4K profile.
+
+\begin{table}[H]
+  \centering
+  \caption{Evidence-driven optimization roadmap across V2 (completed) and V3--V4 (planned).}
+  \label{tab:roadmap}
+  \scriptsize
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabularx}{\textwidth}{@{} >{\raggedright\arraybackslash}p{1.45cm} >{\raggedright\arraybackslash}p{2.9cm} >{\raggedright\arraybackslash}X @{}}
+    \toprule
+    \textbf{Version} & \textbf{Target Bottleneck} & \textbf{Optimization Strategy \& Status} \\
+    \midrule
+    \textbf{V2} \newline \emph{(Done)} & Host--Device Transfer \newline (V1: 35.1\% @ 4K) & Allocated input/output images and host buffers directly in \textbf{pinned memory} (\texttt{cudaMallocHost}). Cut 4K transfer from 26.559 ms to \textbf{10.948 ms} (\textbf{2.43$\times$}) and total time to \textbf{50.742 ms} (\textbf{33.78$\times$} vs V0). \\
+    \midrule
+    \textbf{V3} \newline \emph{(Next)} & Stage 6 (60.4\%), \newline Stage 1 (8.4\%), \newline Stage 2 (6.6\%) & Fuse RGB-to-Grayscale into Stage~1 with \textbf{shared-memory halo tiling} and constant weights; add shared-memory tiling + 4-point early rejection to FAST-9; store $H^{-1}$ in \textbf{constant memory}, replace \texttt{double} divisions with one reciprocal, and apply 4$\times$ thread coarsening in Stage~6. \\
+    \midrule
+    \textbf{V4} \newline \emph{(Planned)} & Remaining Transfers \newline (21.6\%) \& Serial L/R & Use \textbf{CUDA Streams} and \texttt{cudaMemcpyAsync} on top of V2's pinned memory to process left and right images concurrently and overlap H2D transfers with Stage~1--3 compute. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+\section{Conclusion}
+
+Starting from a single-threaded CPU baseline taking 1.71 seconds per 4K image pair, our incremental GPU design reached \textbf{50.742 ms} (nearly 20 frames per second at 4K) in Version~2---a \textbf{33.78$\times$ end-to-end speedup}---while maintaining byte-identical GPU output and clear Nsight Systems evidence at every step. With memory transfers now nearly at full PCIe Gen3 bandwidth, Version~3 will directly attack the remaining 75.3\% kernel compute bottleneck across Stages 6, 1, and 2.
+
+\subsection*{References and AI Tool Declaration}
+\begin{itemize}[leftmargin=1.8em, itemsep=1pt]
+  \item R. Szeliski, \emph{Computer Vision: Algorithms and Applications}, 2nd ed., Springer, 2022.
+  \item S. K. Nayar, ``Image Stitching,'' \emph{First Principles of Computer Vision (FPCV)}, Columbia University, 2025.
+  \item E. Rosten and T. Drummond, ``Machine Learning for High-Speed Corner Detection (FAST),'' \emph{ECCV}, 2006.
+  \item M. Calonder et al., ``BRIEF: Binary Robust Independent Elementary Features,'' \emph{ECCV}, 2010.
+  \item NVIDIA Corporation, \emph{CUDA C++ Programming Guide} and \emph{cuRAND Library Documentation}, 2026.
+  \item \textbf{External Libraries:} \texttt{stb\_image.h} / \texttt{stb\_image\_write.h} (Sean Barrett) for JPEG I/O; OpenCV as an external accuracy benchmark; CUDA Thrust (\texttt{thrust::sort}) and \texttt{cuRAND}.
+  \item \textbf{AI Tool Usage Declaration:} AI coding assistants were used to help debug CUDA build/LSP issues, discuss profiling results, and draft LaTeX report formatting. All code, experiments, benchmark runs, and final analysis were verified by the author.
+\end{itemize}
+
+\vspace{0.8cm}
+\begin{center}
+  --- END ---
+\end{center}
+
+\end{document}
