@@ -122,27 +122,20 @@ Image run_v4_optimized(const Image& left, const Image& right, const ConfigParams
 
     // Non-blocking timing events for Phase 1 (Left/Right overlap) and Phase 3 (Stage 6 overlap)
     cudaEvent_t ev_p1_start, ev_p1_end;
-    cudaEvent_t ev_l_h2d_s, ev_l_pre_s, ev_l_kp_s, ev_l_end;
-    cudaEvent_t ev_r_h2d_s, ev_r_pre_s, ev_r_kp_s, ev_r_end;
+    cudaEvent_t ev_l_pre_s, ev_l_kp_s, ev_r_pre_s, ev_r_kp_s;
     cudaEvent_t ev_p3_start, ev_p3_end;
-    cudaEvent_t ev_s6_start[NUM_STREAMS], ev_s6_mid[NUM_STREAMS], ev_s6_end[NUM_STREAMS];
+    cudaEvent_t ev_s6_warp_end[NUM_STREAMS];
 
     CHECK_CUDA(cudaEventCreate(&ev_p1_start));
     CHECK_CUDA(cudaEventCreate(&ev_p1_end));
-    CHECK_CUDA(cudaEventCreate(&ev_l_h2d_s));
     CHECK_CUDA(cudaEventCreate(&ev_l_pre_s));
     CHECK_CUDA(cudaEventCreate(&ev_l_kp_s));
-    CHECK_CUDA(cudaEventCreate(&ev_l_end));
-    CHECK_CUDA(cudaEventCreate(&ev_r_h2d_s));
     CHECK_CUDA(cudaEventCreate(&ev_r_pre_s));
     CHECK_CUDA(cudaEventCreate(&ev_r_kp_s));
-    CHECK_CUDA(cudaEventCreate(&ev_r_end));
     CHECK_CUDA(cudaEventCreate(&ev_p3_start));
     CHECK_CUDA(cudaEventCreate(&ev_p3_end));
     for (int i = 0; i < NUM_STREAMS; ++i) {
-        CHECK_CUDA(cudaEventCreate(&ev_s6_start[i]));
-        CHECK_CUDA(cudaEventCreate(&ev_s6_mid[i]));
-        CHECK_CUDA(cudaEventCreate(&ev_s6_end[i]));
+        CHECK_CUDA(cudaEventCreate(&ev_s6_warp_end[i]));
     }
 
     // =========================================================================
@@ -157,7 +150,6 @@ Image run_v4_optimized(const Image& left, const Image& right, const ConfigParams
     CHECK_CUDA(cudaMemset(d_num_cand_right, 0, sizeof(int)));
 
     // Stream 0 (Left branch): H2D -> Stage 1 -> Stage 2 FAST-9/NMS -> async D2H count
-    CHECK_CUDA(cudaEventRecord(ev_l_h2d_s, streams[0]));
     CHECK_CUDA(cudaMemcpyAsync(d_rgb_left, left.data, left_rgb_bytes, cudaMemcpyHostToDevice,
                                streams[0]));
     CHECK_CUDA(cudaEventRecord(ev_l_pre_s, streams[0]));
@@ -167,10 +159,8 @@ Image run_v4_optimized(const Image& left, const Image& right, const ConfigParams
     v4::detectCandidatesAsync(d_blur_left, d_score_map_left, d_kp_left, d_num_cand_left,
                               h_num_cand_left, max_cand_left, left.width, left.height, params,
                               streams[0]);
-    CHECK_CUDA(cudaEventRecord(ev_l_end, streams[0]));
 
     // Stream 1 (Right branch): overlaps H2D + compute concurrently with Stream 0
-    CHECK_CUDA(cudaEventRecord(ev_r_h2d_s, streams[1]));
     CHECK_CUDA(cudaMemcpyAsync(d_rgb_right, right.data, right_rgb_bytes, cudaMemcpyHostToDevice,
                                streams[1]));
     CHECK_CUDA(cudaEventRecord(ev_r_pre_s, streams[1]));
@@ -180,20 +170,23 @@ Image run_v4_optimized(const Image& left, const Image& right, const ConfigParams
     v4::detectCandidatesAsync(d_blur_right, d_score_map_right, d_kp_right, d_num_cand_right,
                               h_num_cand_right, max_cand_right, right.width, right.height, params,
                               streams[1]);
-    CHECK_CUDA(cudaEventRecord(ev_r_end, streams[1]));
 
     CHECK_CUDA(cudaStreamSynchronize(streams[0]));
     CHECK_CUDA(cudaStreamSynchronize(streams[1]));
     CHECK_CUDA(cudaEventRecord(ev_p1_end, 0));
     CHECK_CUDA(cudaEventSynchronize(ev_p1_end));
 
+    // Exposed H2D = Left H2D before compute starts (Right H2D is hidden behind Left compute)
     double phase1_wall_ms = eventElapsedMs(ev_p1_start, ev_p1_end);
-    timing.transfer_ms =
-        eventElapsedMs(ev_l_h2d_s, ev_l_pre_s) + eventElapsedMs(ev_r_h2d_s, ev_r_pre_s);
-    timing.preprocess_ms =
-        eventElapsedMs(ev_l_pre_s, ev_l_kp_s) + eventElapsedMs(ev_r_pre_s, ev_r_kp_s);
-    timing.keypoints_ms =
-        eventElapsedMs(ev_l_kp_s, ev_l_end) + eventElapsedMs(ev_r_kp_s, ev_r_end);
+    double exposed_h2d_ms = min(phase1_wall_ms, (double)eventElapsedMs(ev_p1_start, ev_l_pre_s));
+    double s1_raw_ms =
+        (double)eventElapsedMs(ev_l_pre_s, ev_l_kp_s) + eventElapsedMs(ev_r_pre_s, ev_r_kp_s);
+    double s1_wall_ms = min(max(0.0, phase1_wall_ms - exposed_h2d_ms), s1_raw_ms);
+    double s2a_wall_ms = max(0.0, phase1_wall_ms - exposed_h2d_ms - s1_wall_ms);
+
+    timing.transfer_ms = exposed_h2d_ms;
+    timing.preprocess_ms = s1_wall_ms;
+    timing.keypoints_ms = s2a_wall_ms;
 
     // =========================================================================
     // PHASE 2: Stage 2 Finalize (Top-K + Orientation) + Stages 3, 4, 5
@@ -282,14 +275,12 @@ Image run_v4_optimized(const Image& left, const Image& right, const ConfigParams
             strip_used[i] = true;
 
             // Render horizontal strip i on streams[i], then immediately copy D2H on streams[i]
-            CHECK_CUDA(cudaEventRecord(ev_s6_start[i], streams[i]));
             v4::warpAndBlendRange(d_rgb_left, left.width, left.height, d_rgb_right, right.width,
                                   right.height, d_panorama, out_w, out_h, offset_x, offset_y,
                                   row_start, row_end, streams[i]);
-            CHECK_CUDA(cudaEventRecord(ev_s6_mid[i], streams[i]));
+            CHECK_CUDA(cudaEventRecord(ev_s6_warp_end[i], streams[i]));
             CHECK_CUDA(cudaMemcpyAsync(panorama.data + byte_offset, d_panorama + byte_offset,
                                        strip_bytes, cudaMemcpyDeviceToHost, streams[i]));
-            CHECK_CUDA(cudaEventRecord(ev_s6_end[i], streams[i]));
         }
 
         for (int i = 0; i < NUM_STREAMS; ++i) {
@@ -301,41 +292,37 @@ Image run_v4_optimized(const Image& left, const Image& right, const ConfigParams
         CHECK_CUDA(cudaEventSynchronize(ev_p3_end));
         phase3_wall_ms = eventElapsedMs(ev_p3_start, ev_p3_end);
 
-        double warp_sum = 0.0;
-        double d2h_sum = 0.0;
+        // Wall span of Stage 6 kernels vs exposed (non-hidden) final-strip D2H tail
+        double max_warp_end = 0.0;
         for (int i = 0; i < NUM_STREAMS; ++i) {
             if (strip_used[i]) {
-                warp_sum += eventElapsedMs(ev_s6_start[i], ev_s6_mid[i]);
-                d2h_sum += eventElapsedMs(ev_s6_mid[i], ev_s6_end[i]);
+                max_warp_end = max(max_warp_end, (double)eventElapsedMs(ev_p3_start, ev_s6_warp_end[i]));
             }
         }
-        timing.warping_ms = warp_sum;
-        timing.transfer_ms += d2h_sum;
+        double warp_wall_ms = min(phase3_wall_ms, max_warp_end);
+        double exposed_d2h_ms = max(0.0, phase3_wall_ms - warp_wall_ms);
+
+        timing.warping_ms = warp_wall_ms;
+        timing.transfer_ms += exposed_d2h_ms;
 
         CHECK_CUDA(cudaFree(d_panorama));
     }
 
-    // Honest overlapped end-to-end GPU wall time (avoids double-counting overlapped stages)
+    // Honest overlapped end-to-end GPU wall time (equals exact sum of exposed stage times)
     timing.wall_total_ms = phase1_wall_ms + s2_finalize_ms + timing.descriptors_ms +
                            timing.matching_ms + timing.homography_ms + h_d2h_ms + phase3_wall_ms;
 
     // Destroy events and streams
     CHECK_CUDA(cudaEventDestroy(ev_p1_start));
     CHECK_CUDA(cudaEventDestroy(ev_p1_end));
-    CHECK_CUDA(cudaEventDestroy(ev_l_h2d_s));
     CHECK_CUDA(cudaEventDestroy(ev_l_pre_s));
     CHECK_CUDA(cudaEventDestroy(ev_l_kp_s));
-    CHECK_CUDA(cudaEventDestroy(ev_l_end));
-    CHECK_CUDA(cudaEventDestroy(ev_r_h2d_s));
     CHECK_CUDA(cudaEventDestroy(ev_r_pre_s));
     CHECK_CUDA(cudaEventDestroy(ev_r_kp_s));
-    CHECK_CUDA(cudaEventDestroy(ev_r_end));
     CHECK_CUDA(cudaEventDestroy(ev_p3_start));
     CHECK_CUDA(cudaEventDestroy(ev_p3_end));
     for (int i = 0; i < NUM_STREAMS; ++i) {
-        CHECK_CUDA(cudaEventDestroy(ev_s6_start[i]));
-        CHECK_CUDA(cudaEventDestroy(ev_s6_mid[i]));
-        CHECK_CUDA(cudaEventDestroy(ev_s6_end[i]));
+        CHECK_CUDA(cudaEventDestroy(ev_s6_warp_end[i]));
         CHECK_CUDA(cudaStreamDestroy(streams[i]));
     }
 

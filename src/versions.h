@@ -18,5 +18,7 @@ Image run_v2_optimized(const Image& left, const Image& right, const ConfigParams
                        Homography& out_H, TimeProcessing& timing);
 Image run_v3_optimized(const Image& left, const Image& right, const ConfigParams& params,
                        Homography& out_H, TimeProcessing& timing);
+Image run_v4_optimized(const Image& left, const Image& right, const ConfigParams& params,
+                       Homography& out_H, TimeProcessing& timing);
 
 #endif

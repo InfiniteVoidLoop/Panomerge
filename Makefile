@@ -32,9 +32,13 @@ SRCS      := src/main.cu \
              src/v3/v3_optimized.cu \
              src/v3/preprocessing.cu \
              src/v3/fast_9.cu \
-             src/v3/warp_blend.cu
+             src/v3/warp_blend.cu \
+             src/v4/v4_optimized.cu \
+             src/v4/preprocessing.cu \
+             src/v4/fast_9.cu \
+             src/v4/warp_blend.cu
 OBJS      := $(patsubst src/%,build/%.o,$(basename $(SRCS)))
-HDRS      := $(wildcard src/*.h src/*.cuh src/v0/*.h src/v1/*.cuh src/v2/*.cuh src/v3/*.cuh)
+HDRS      := $(wildcard src/*.h src/*.cuh src/v0/*.h src/v1/*.cuh src/v2/*.cuh src/v3/*.cuh src/v4/*.cuh)
 
 .PHONY: all clean
 

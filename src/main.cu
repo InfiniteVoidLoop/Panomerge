@@ -99,8 +99,10 @@ static Image dispatchVersion(int version, const Image& left, const Image& right,
             return run_v2_optimized(left, right, params, out_H, timing);
         case 3:
             return run_v3_optimized(left, right, params, out_H, timing);
+        case 4:
+            return run_v4_optimized(left, right, params, out_H, timing);
         default:
-            fprintf(stderr, "Error: Unsupported version %d (supported: 0, 1, 2, 3)\n", version);
+            fprintf(stderr, "Error: Unsupported version %d (supported: 0, 1, 2, 3, 4)\n", version);
             exit(EXIT_FAILURE);
     }
 }
@@ -175,6 +177,12 @@ int main(int argc, char** argv) {
         avg_time.homography_ms += t.homography_ms / runs;
         avg_time.warping_ms += t.warping_ms / runs;
         avg_time.transfer_ms += t.transfer_ms / runs;
+        if (t.wall_total_ms >= 0.0) {
+            if (avg_time.wall_total_ms < 0.0) {
+                avg_time.wall_total_ms = 0.0;
+            }
+            avg_time.wall_total_ms += t.wall_total_ms / runs;
+        }
 
         min_time.preprocess_ms = min(min_time.preprocess_ms, t.preprocess_ms);
         min_time.keypoints_ms = min(min_time.keypoints_ms, t.keypoints_ms);
