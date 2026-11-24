@@ -176,11 +176,11 @@
 
 \section{Problem Statement and Goal}
 
-Panorama image stitching combines two overlapping photos of the same scene into a single wide picture, similar to the panorama mode on a smartphone camera. To join two photos cleanly without visible breaks, the program must find matching points in both images, calculate how the right image should be rotated and shifted to line up with the left image, and smoothly blend the overlapping area.
+Panorama image stitching combines two overlapping left and right photos of the same scene into a single wide picture. To join two photos cleanly without visible breaks, the program must find matching points in both images, calculate how the right image should be rotated and shifted to line up with the left image, and smoothly blend the overlapping area.
 
 This report covers the first three versions of our project:
 \begin{enumerate}[leftmargin=1.8em]
-  \item \textbf{Version 0 (V0 --- Sequential CPU Baseline):} A clean, single-threaded C++17 implementation that establishes our correctness reference and reveals which stages take the most time as image size grows from 720p to 4K.
+  \item \textbf{Version 0 (V0 --- Sequential CPU Baseline):} A clean, single-threaded implementation that establishes our correctness reference and reveals which stages take the most time as image size grows to 4K.
   \item \textbf{Version 1 (V1 --- Basic CUDA GPU):} A straightforward GPU version that moves all six stages onto CUDA kernels using global memory, verifies visual and geometric accuracy against V0 and OpenCV, and uses profiling to identify the biggest GPU bottlenecks.
   \item \textbf{Version 2 (V2 --- Direct Pinned Host Memory):} Our first targeted GPU optimization guided directly by V1 profiling. It allocates input images, the output panorama, and host transfer buffers directly in CUDA page-locked (pinned) memory to accelerate PCIe DMA transfers while keeping all compute kernels unchanged from V1.
 \end{enumerate}
@@ -260,9 +260,139 @@ Table~\ref{tab:methods} summarizes the chosen algorithm and fixed settings defin
   \end{tabularx}
 \end{table}
 
+\section{Detailed Explanation of Core Methods}
+
+To make each stage easy to follow, this section explains how the six core algorithms work in simple terms and lists the exact rules implemented in our code.
+
+\subsection{Stage 1: Grayscale Conversion and \texorpdfstring{$5 \times 5$}{5x5} Box Blur}
+Color channels are not needed to detect corners, so each RGB pixel is first converted to a single brightness value using standard luminance weights:
+\[
+  I = 0.299\,R + 0.587\,G + 0.114\,B.
+\]
+Next, a $5 \times 5$ \textbf{Box Blur} replaces each pixel with the simple average of its 25 surrounding pixels (all weights equal to $1/25$, clamping border coordinates to the nearest edge pixel). Smoothing reduces tiny sensor noise that would otherwise create false corners in Stage~2.
+
+\subsection{Stage 2: FAST-9 Corner Detection, NMS, and Orientation}
+\begin{itemize}[leftmargin=1.8em]
+  \item \textbf{FAST-9 (Features from Accelerated Segment Test):} For every center pixel $p$ with brightness $I_p$, FAST-9 checks the \textbf{16 pixels} on a circle of radius 3 around $p$ (Figure~\ref{fig:methods_visual}a). Pixel $p$ is marked as a corner if at least \textbf{9 contiguous pixels} on that ring are all brighter than $I_p + t$ or all darker than $I_p - t$ ($t = 20$). Its corner strength score is $S(p) = \sum_{k=0}^{15} |I_k - I_p|$.
+  \item \textbf{Non-Maximum Suppression (NMS) \& Top-K:} Real corners often trigger several adjacent pixels at once. NMS inspects each $3 \times 3$ window and keeps only the single strongest local peak, then sorts all surviving corners and keeps at most the top \textbf{2000} keypoints.
+  \item \textbf{Orientation (Intensity Centroid):} So descriptors stay reliable even when the camera tilts, each keypoint computes a dominant angle from brightness moments over a $31 \times 31$ patch: $m_{10} = \sum \Delta x \cdot I$, $m_{01} = \sum \Delta y \cdot I$, and $\theta = \operatorname{atan2}(m_{01}, m_{10})$.
+\end{itemize}
+
+\subsection{Stage 3: 256-Bit Rotated BRIEF Descriptor}
+\textbf{BRIEF} describes each corner using a compact binary fingerprint instead of heavy floating-point histograms. Using 256 fixed random pairs of offset locations $(p_i, q_i)$ inside the $31 \times 31$ patch (fixed seed 42), each offset is rotated by the corner's angle $\theta$:
+\[
+  r_x = \Delta x \cos\theta - \Delta y \sin\theta, \qquad r_y = \Delta x \sin\theta + \Delta y \cos\theta.
+\]
+For each pair $i \in \{0,\dots,255\}$, bit $i$ is set to \textbf{1} if $I(p_i) < I(q_i)$ and \textbf{0} otherwise. All 256 bits pack tightly into just eight 32-bit integers (\texttt{uint32\_t data[8]}).
+
+\subsection{Stage 4: Hamming Distance and Lowe's Ratio Test}
+To match a left keypoint $A$ against every right keypoint $B$, we count how many bits differ between their 256-bit fingerprints (\textbf{Hamming distance}) using bitwise XOR and bit counting (\texttt{\_\_popc()} on GPU):
+\[
+  d(A, B) = \sum_{k=0}^{7} \operatorname{popcount}(A_k \oplus B_k).
+\]
+We keep the closest distance $d_1$ and second-closest distance $d_2$, and accept the match only if it passes \textbf{Lowe's Ratio Test}: $d_1 < 0.75\,d_2$. This filters out confusing points on repetitive textures (such as identical balconies or bricks) where two candidates look nearly equally similar.
+
+\subsection{Stage 5: RANSAC and 4-Point DLT Homography}
+Even after the ratio test, a few wrong matches (\emph{outliers}) remain. Using all matches directly would twist the panorama. A $3 \times 3$ homography matrix $H$ (normalized with $h_8 = 1$) maps a right-image point $(x_R, y_R)$ onto its left-image position $(\hat{x}_L, \hat{y}_L)$ by perspective projection:
+\[
+  \hat{x}_L = \frac{h_0 x_R + h_1 y_R + h_2}{h_6 x_R + h_7 y_R + 1}, \qquad
+  \hat{y}_L = \frac{h_3 x_R + h_4 y_R + h_5}{h_6 x_R + h_7 y_R + 1}.
+\]
+\textbf{RANSAC (Random Sample Consensus)} finds the best matrix $H$ in \textbf{2000 parallel trials}:
+\begin{enumerate}[leftmargin=1.8em]
+  \item \textbf{Sample:} Randomly pick \textbf{4 matches} (generated on-GPU with \texttt{cuRAND} in V1+).
+  \item \textbf{4-Point DLT (Direct Linear Transform):} Multiplying both sides of the projection equations by the denominator $(h_6 x_R + h_7 y_R + 1)$ gives two linear equations per match in the 8 unknowns $(h_0,\dots,h_7)$:
+  \[
+    \begin{aligned}
+      x_R h_0 + y_R h_1 + h_2 - x_R x_L h_6 - y_R x_L h_7 &= x_L, \\
+      x_R h_3 + y_R h_4 + h_5 - x_R y_L h_6 - y_R y_L h_7 &= y_L.
+    \end{aligned}
+  \]
+  Stacking all 4 matches forms an $8 \times 8$ linear system $A\mathbf{h} = \mathbf{b}$, solved via Gaussian elimination with partial pivoting to obtain a candidate $H$.
+  \item \textbf{Inlier Count:} Project every matched right point $(x_R, y_R)$ using $H$ and count it as an \emph{inlier} if its reprojection error is below $\tau = 3.0\text{ px}$:
+  \[
+    (\hat{x}_L - x_L)^2 + (\hat{y}_L - y_L)^2 < \tau^2.
+  \]
+\end{enumerate}
+The trial with the \textbf{most inliers} wins, cleanly ignoring false matches. With inlier ratio $p$ and 4 points per sample, the success probability is $1 - (1 - p^4)^N$; even when half the matches are wrong ($p = 0.50$), $N = 2000$ trials gives a $>99.99\%$ chance of sampling 4 true matches.
+
+\subsection{Stage 6: Inverse Warping, Bilinear Sampling, and Feather Blending}
+\begin{itemize}[leftmargin=1.8em]
+  \item \textbf{Inverse Warping:} Mapping right-image pixels forward onto the canvas can leave empty black holes. Instead, we visit every output pixel $(x_{\text{out}}, y_{\text{out}})$ and project it backward onto the right photo via $H^{-1}$ so every canvas pixel receives a valid color.
+  \item \textbf{Bilinear Sampling:} Because the back-projected position $(r_x, r_y)$ rarely lands on exact integer coordinates, we take a smooth weighted average of its 4 nearest pixels using fractional offsets $(w_x, w_y)$, avoiding jagged edges.
+  \item \textbf{Linear Feather Blending (Figure~\ref{fig:methods_visual}b):} Pixels covered by only one photo copy that photo directly. Inside the overlap region, we measure the horizontal distance to the inner edge of the left photo ($d_L = W_L - 1 - l_y$) and to the left edge of the right photo ($d_R = r_y$), and fade smoothly across the seam:
+  \[
+    \alpha = \frac{d_L}{d_L + d_R + \epsilon}, \qquad C_{\text{out}} = \alpha\,C_{\text{left}} + (1 - \alpha)\,C_{\text{right}}.
+  \]
+  As a pixel moves from left to right across the overlap, $\alpha$ smoothly drops from $1$ to $0$, hiding brightness differences and removing hard seam lines.
+\end{itemize}
+
+\begin{figure}[H]
+  \centering
+  \begin{subfigure}[b]{0.44\textwidth}
+    \centering
+    \begin{tikzpicture}[scale=0.52]
+      % Draw 7x7 faint grid around center (0,0)
+      \draw[step=1cm, color=bordergray!70, very thin] (-3.5,-3.5) grid (3.5,3.5);
+      % Highlight 9 contiguous brighter pixels on the 16-pixel Bresenham circle
+      \foreach \x/\y in {0/3, 1/3, 2/2, 3/1, 3/0, 3/-1, 2/-2, 1/-3, 0/-3} {
+        \fill[warmorange!35, draw=warmorange!90!black, thick] (\x-0.45,\y-0.45) rectangle (\x+0.45,\y+0.45);
+      }
+      % Remaining 7 circle pixels
+      \foreach \x/\y in {-1/-3, -2/-2, -3/-1, -3/0, -3/1, -2/2, -1/3} {
+        \fill[softblue, draw=accentblue, thick] (\x-0.45,\y-0.45) rectangle (\x+0.45,\y+0.45);
+      }
+      % Center pixel p
+      \fill[navyblue!22, draw=navyblue, very thick] (-0.45,-0.45) rectangle (0.45,0.45);
+      \node[font=\footnotesize\bfseries, color=navyblue] at (0,0) {$p$};
+      % Legend dots below
+      \fill[warmorange!35, draw=warmorange!90!black] (-3.4,-4.55) rectangle (-2.7,-3.95);
+      \node[anchor=west, font=\scriptsize] at (-2.55,-4.25) {9+ brighter/darker arc};
+      \fill[softblue, draw=accentblue] (-3.4,-5.35) rectangle (-2.7,-4.75);
+      \node[anchor=west, font=\scriptsize] at (-2.55,-5.05) {Other ring pixels (16 total)};
+    \end{tikzpicture}
+    \caption{FAST-9 radius-3 circle check}
+    \label{fig:fast9_circle}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}[b]{0.53\textwidth}
+    \centering
+    \begin{tikzpicture}[scale=0.82]
+      % Left & Right image regions
+      \fill[accentblue!15] (0, 2.3) rectangle (4.6, 3.5);
+      \fill[tealgreen!15] (2.6, 1.0) rectangle (7.2, 2.2);
+      % Overlap highlight
+      \fill[warmorange!14] (2.6, 0.0) rectangle (4.6, 3.6);
+      \draw[dashed, color=warmorange!90!black, thick] (2.6, 0.0) -- (2.6, 3.65);
+      \draw[dashed, color=warmorange!90!black, thick] (4.6, 0.0) -- (4.6, 3.65);
+      \draw[thick, color=navyblue] (0, 2.3) rectangle (4.6, 3.5);
+      \draw[thick, color=tealgreen!90!black] (2.6, 1.0) rectangle (7.2, 2.2);
+
+      \node[font=\scriptsize\bfseries, color=navyblue] at (1.3, 2.9) {Left Image};
+      \node[font=\scriptsize\bfseries, color=tealgreen!90!black] at (5.9, 1.6) {Right Image};
+      \node[font=\scriptsize\bfseries, color=warmorange!90!black] at (3.6, 3.92) {Overlap Region};
+
+      % Weight ramp plot below
+      \draw[->, thick, color=black!75] (0, 0.0) -- (7.4, 0.0) node[right, font=\scriptsize] {$y$};
+      \draw[->, thick, color=black!75] (0, 0.0) -- (0, 0.95);
+      \node[left, font=\scriptsize] at (0, 0.78) {1};
+      \node[left, font=\scriptsize] at (0, 0.05) {0};
+      \draw[very thick, color=navyblue] (0, 0.78) -- (2.6, 0.78) -- (4.6, 0.0) -- (7.2, 0.0);
+      \draw[very thick, color=tealgreen!90!black] (0, 0.0) -- (2.6, 0.0) -- (4.6, 0.78) -- (7.2, 0.78);
+      \node[font=\scriptsize, color=navyblue, anchor=west] at (0.15, 0.45) {$\alpha$ (Left)};
+      \node[font=\scriptsize, color=tealgreen!90!black, anchor=east] at (7.05, 0.45) {$1{-}\alpha$ (Right)};
+      \node[font=\scriptsize, color=warmorange!90!black] at (3.6, -0.45) {$d_R \longrightarrow \quad \longleftarrow d_L$};
+    \end{tikzpicture}
+    \caption{Linear feather blending across the overlap}
+    \label{fig:feather_blend}
+  \end{subfigure}
+  \caption{Visual intuition for two core stitching methods: (a) FAST-9 checks 16 pixels on a radius-3 circle for 9 contiguous brighter or darker neighbors; (b) Linear feathering fades the left weight $\alpha$ smoothly from 1 to 0 across the overlap to eliminate visible seams.}
+  \label{fig:methods_visual}
+\end{figure}
+
 \section{Test Environment and Dataset}
 
-All V0 and V1 experiments in this report were measured on the same machine in the same session, following the course benchmark rules: \textbf{1 warm-up run} (excluded from timing) followed by \textbf{5 timed runs} (\texttt{-{}-runs 5}). CPU stages are timed with \texttt{high\_resolution\_clock} from \texttt{<chrono>}, while GPU stages and memory transfers use CUDA events (\texttt{cudaEventRecord} and \texttt{cudaEventElapsedTime}). Disk image reading and saving are excluded from pipeline timing.
+All V0, V1, and V2 experiments in this report were measured on the same machine in the same session, following the course benchmark rules: \textbf{1 warm-up run} (excluded from timing) followed by \textbf{5 timed runs} (\texttt{-{}-runs 5}). CPU stages are timed with \texttt{high\_resolution\_clock} from \texttt{<chrono>}, while GPU stages and memory transfers use CUDA events (\texttt{cudaEventRecord} and \texttt{cudaEventElapsedTime}). Disk image reading and saving are excluded from pipeline timing.
 
 \begin{table}[H]
   \centering
@@ -277,7 +407,7 @@ All V0 and V1 experiments in this report were measured on the same machine in th
     GPU & NVIDIA GeForce GTX 1650 Ti (4096 MiB VRAM, Compute Capability 7.5) \\
     CUDA Toolkit & CUDA 13.5 (\texttt{nvcc} V13.5.37), NVIDIA Driver 620.73.04 \\
     Build Flags & \texttt{nvcc -O3 -std=c++17 -gencode arch=compute\_75,code=sm\_75} \\
-    Reference Library & OpenCV (used only for accuracy comparison, never inside V0 or V1) \\
+    Reference Library & OpenCV (used only for accuracy comparison, never inside V0--V2) \\
     \bottomrule
   \end{tabularx}
 \end{table}
@@ -308,9 +438,9 @@ We evaluate the pipeline on four self-captured scenes (three standard scenes plu
 % ============================================================================
 \chapter{V0 Sequential CPU Baseline}
 
-\section{Sequential Design and Code Structure}
+\section{Sequential Design and Time Complexity}
 
-\textbf{Version 0 (V0)} is our single-threaded C++17 reference implementation located in \texttt{src/v0/}. To provide a fair baseline for GPU speedups, V0 uses \textbf{no multi-threading} (no OpenMP, no \texttt{std::thread}) and \textbf{no handwritten SIMD instructions}. Everything executes strictly one pixel, one keypoint, or one RANSAC trial at a time on a single CPU core.
+\textbf{Version 0 (V0)} is our single-threaded C++17 reference implementation located in \texttt{src/v0/}. Every pixel, keypoint, and RANSAC trial is processed strictly one at a time on a single CPU core, with no multi-threading or handwritten SIMD instructions.
 
 Table~\ref{tab:v0_files} maps each stage of the pipeline to its V0 source file and main CPU functions.
 
@@ -334,30 +464,37 @@ Table~\ref{tab:v0_files} maps each stage of the pipeline to its V0 source file a
   \end{tabularx}
 \end{table}
 
-Because the CPU must visit every pixel and every trial one after another inside nested \texttt{for} loops, Stages 1, 2, and 6 perform tens of millions of sequential operations on high-resolution photos. For example, Stage 4 matching compares every left descriptor against every right descriptor in a nested loop, and Stage 5 tests 2000 random 4-point models sequentially:
+\subsection{Stages Time Complexity Analysis}
 
-\noindent\begin{minipage}{\textwidth}
-\begin{lstlisting}
-// Stage 5 (V0 CPU): 2000 RANSAC trials run one by one on 1 CPU core
-mt19937 rng(params.random_seed);
-uniform_int_distribution<int> dist(0, matches.size() - 1);
-for (int iter = 0; iter < params.ransac_iterations; ++iter) {
-    for (int k = 0; k < 4; ++k) {
-        int idx = dist(rng);
-        sample_left[k]  = kp_left[matches[idx].idx_a];
-        sample_right[k] = kp_right[matches[idx].idx_b];
-    }
-    if (solveHomography4Points(sample_left, sample_right, H_cand)) {
-        int inliers = countInliers(H_cand, kp_left, kp_right, matches, thresh);
-        if (inliers > max_inliers) { max_inliers = inliers; best_H = H_cand; }
-    }
-}
-\end{lstlisting}
-\end{minipage}
+To analyze how V0 scales with image resolution, let $N_{\text{in}} = W \cdot H$ be the number of pixels per input photo, $N_{\text{out}} = W_{\text{out}} \cdot H_{\text{out}}$ be the stitched output canvas size, $k = 5$ be the blur filter width, $w = 3$ be the NMS window width, $C$ be the candidate corners after NMS, $K \le 2000$ be the kept keypoints per photo, $P = 31$ be the orientation patch width, $B = 256$ be the BRIEF bit count, $M \le K$ be the matches after the ratio test, and $T = 2000$ be the number of RANSAC trials. Table~\ref{tab:v0_complexity} summarizes the sequential time complexity of every stage.
 
+\begin{table}[H]
+  \centering
+  \caption{Sequential CPU time complexity of each stage in Version 0.}
+  \label{tab:v0_complexity}
+  \scriptsize
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabularx}{\textwidth}{@{} >{\raggedright\arraybackslash}p{2.3cm} >{\raggedright\arraybackslash}p{4.2cm} >{\raggedright\arraybackslash}X @{}}
+    \toprule
+    \textbf{Stage} & \textbf{Time Complexity} & \textbf{Scaling Behavior as Resolution Grows} \\
+    \midrule
+    1. Preprocess & $O(N_{\text{in}} \cdot k^2)$ & Visits every pixel with $k^2 = 25$ filter operations; grows linearly ($\approx 9\times$ from 720p to 4K). \\
+    2. Keypoints & $O(N_{\text{in}} \cdot w^2 + C \log C + K \cdot P^2)$ & FAST-9 ($16$ ring checks) + $3 \times 3$ NMS dominate at high resolution; grows linearly with $N_{\text{in}}$. \\
+    3. BRIEF & $O(K \cdot B)$ & Evaluates $256$ rotated pairs per keypoint; nearly constant once $K$ hits the $2000$ cap. \\
+    4. Matching & $O(K_L \cdot K_R \cdot (B/32)) = O(K^2)$ & Brute-force all-pairs Hamming check (at most $4\text{ M}$ pairs); bounded once $K_L, K_R \le 2000$. \\
+    5. Homography & $O(T \cdot M)$ & $2000$ trials $\times$ ($O(1)$ $8 \times 8$ DLT solve + $O(M)$ inlier check); tiny because $M$ is small. \\
+    6. Warp/Blend & $O(N_{\text{out}})$ & Constant-time $H^{-1}$ projection, bilinear sampling, and blend per output pixel; grows $\approx 9\times$ at 4K. \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Combining all six stages gives V0's overall sequential time complexity:
+\[
+  T_{\text{V0}} = O\!\left(N_{\text{in}}(k^2 + w^2) + C \log C + K(P^2 + B) + K^2 + T M + N_{\text{out}}\right).
+\]
 \section{V0 Output Quality and Visual Results}
 
-Before porting to CUDA, we verified that V0 produces accurate stitched panoramas across all four scenes. Figure~\ref{fig:v0_gallery} shows the four 720p panoramas generated by V0, and Table~\ref{tab:v0_accuracy} reports keypoint counts, matches, inliers, and the 4-corner transfer deviation against OpenCV.
+Before porting to CUDA, we verified that V0 produces accurate stitched panoramas across all four scenes. Figure~\ref{fig:v0_gallery} shows the four 720p panoramas generated by V0, and Table~\ref{tab:v0_accuracy} reports keypoint counts, matches, inliers, and runtime across all six test cases.
 
 \begin{figure}[H]
   \centering
@@ -392,13 +529,13 @@ Before porting to CUDA, we verified that V0 produces accurate stitched panoramas
 
 \begin{table}[H]
   \centering
-  \caption{V0 sequential accuracy and runtime summary across all 6 test cases (\texttt{-{}-runs 5}).}
+  \caption{V0 sequential accuracy and runtime (ms) across all 6 test cases (\texttt{-{}-runs 5}).}
   \label{tab:v0_accuracy}
   \scriptsize
-  \setlength{\tabcolsep}{3.2pt}
+  \setlength{\tabcolsep}{4pt}
   \begin{tabular}{@{} l c c c c r r @{}}
     \toprule
-    \textbf{Dataset} & \textbf{Keypoints (L / R)} & \textbf{Matches / Inliers} & \textbf{Inlier \%} & \textbf{Corner Err.} & \textbf{V0 Avg (ms)} & \textbf{V0 Min (ms)} \\
+    \textbf{Dataset} & \textbf{KP (L / R)} & \textbf{Match / Inl.} & \textbf{Inlier \%} & \textbf{Corner Err.} & \textbf{V0 Avg} & \textbf{V0 Min} \\
     \midrule
     \texttt{site1\_outdoor/720p} & 1827 / 1383 & 316 / 282 & 89.24\% & 22.81 px & 240.769 & 237.635 \\
     \texttt{site1\_outdoor/1080p} & 2000 / 2000 & 278 / 230 & 82.73\% & 14.80 px & 494.895 & 485.994 \\
@@ -419,11 +556,12 @@ Table~\ref{tab:v0_timing} shows how V0's execution time is divided across the si
   \caption{V0 sequential per-stage average time (ms) and share (\%) on \texttt{site1\_outdoor} across three resolutions (\texttt{-{}-runs 5}).}
   \label{tab:v0_timing}
   \scriptsize
-  \setlength{\tabcolsep}{4pt}
-  \begin{tabular}{@{} l r r | r r | r r | r @{}}
+  \setlength{\tabcolsep}{4.5pt}
+  \begin{tabular}{@{} l r r r r r r r @{}}
     \toprule
-    & \multicolumn{2}{c|}{\textbf{720p (0.92 M px)}} & \multicolumn{2}{c|}{\textbf{1080p (2.07 M px)}} & \multicolumn{2}{c|}{\textbf{4K (8.29 M px)}} & \textbf{4K / 720p} \\
-    \textbf{Pipeline Stage} & \textbf{Avg (ms)} & \textbf{Share} & \textbf{Avg (ms)} & \textbf{Share} & \textbf{Avg (ms)} & \textbf{Share} & \textbf{Growth} \\
+    & \multicolumn{2}{c}{\textbf{720p (0.92M px)}} & \multicolumn{2}{c}{\textbf{1080p (2.07M px)}} & \multicolumn{2}{c}{\textbf{4K (8.29M px)}} & \textbf{4K / 720p} \\
+    \cmidrule(lr){2-3} \cmidrule(lr){4-5} \cmidrule(lr){6-7}
+    \textbf{Pipeline Stage} & \textbf{Avg} & \textbf{Share} & \textbf{Avg} & \textbf{Share} & \textbf{Avg} & \textbf{Share} & \textbf{Growth} \\
     \midrule
     Stage 1: Preprocessing & 60.930 & 25.31\% & 137.707 & 27.83\% & 556.142 & \textbf{32.44\%} & 9.13$\times$ \\
     Stage 2: Keypoint Detection & 83.822 & 34.81\% & 178.252 & 36.02\% & 661.398 & \textbf{38.58\%} & 7.89$\times$ \\
@@ -441,16 +579,17 @@ Figure~\ref{fig:v0_breakdown} highlights which stages dominate V0 at 4K and how 
 
 \begin{figure}[H]
   \centering
-  \begin{subfigure}[b]{0.46\textwidth}
+  \vspace{-4pt}
+  \begin{subfigure}[b]{0.45\textwidth}
     \centering
     \begin{tikzpicture}
       \begin{axis}[
         ybar,
-        bar width=20pt,
+        bar width=18pt,
         enlarge x limits=0.28,
-        width=\textwidth,
-        height=5.4cm,
-        ymin=0, ymax=2050,
+        width=0.95\textwidth,
+        height=4.0cm,
+        ymin=0, ymax=2150,
         ylabel={V0 Total Time (ms)},
         symbolic x coords={720p, 1080p, 4K},
         xtick=data,
@@ -458,8 +597,8 @@ Figure~\ref{fig:v0_breakdown} highlights which stages dominate V0 at 4K and how 
         nodes near coords style={font=\scriptsize, anchor=south},
         ymajorgrids=true,
         grid style=dashed,
-        tick label style={font=\footnotesize},
-        label style={font=\footnotesize}
+        tick label style={font=\scriptsize},
+        label style={font=\scriptsize}
       ]
         \addplot[fill=warmorange!80, draw=warmorange] coordinates {
           (720p,240.8) (1080p,494.9) (4K,1714.3)
@@ -469,15 +608,15 @@ Figure~\ref{fig:v0_breakdown} highlights which stages dominate V0 at 4K and how 
     \caption{V0 CPU time scales 7.12$\times$ (720p to 4K).}
   \end{subfigure}
   \hfill
-  \begin{subfigure}[b]{0.50\textwidth}
+  \begin{subfigure}[b]{0.51\textwidth}
     \centering
     \begin{tikzpicture}
       \begin{axis}[
         xbar,
-        bar width=11pt,
-        width=0.76\textwidth,
-        height=5.4cm,
-        xmin=0, xmax=52,
+        bar width=9.5pt,
+        width=0.72\textwidth,
+        height=4.0cm,
+        xmin=0, xmax=60,
         xlabel={Share of V0 Time at 4K (\%)},
         symbolic y coords={S5: RANSAC, S3: BRIEF, S4: Match, S6: Warp, S1: Preproc, S2: FAST-9},
         ytick=data,
@@ -485,8 +624,8 @@ Figure~\ref{fig:v0_breakdown} highlights which stages dominate V0 at 4K and how 
         nodes near coords style={font=\scriptsize, anchor=west},
         xmajorgrids=true,
         grid style=dashed,
-        tick label style={font=\footnotesize},
-        label style={font=\footnotesize}
+        tick label style={font=\scriptsize},
+        label style={font=\scriptsize}
       ]
         \addplot[fill=warmorange!80, draw=warmorange] coordinates {
           (0.11,S5: RANSAC)
@@ -505,7 +644,7 @@ Figure~\ref{fig:v0_breakdown} highlights which stages dominate V0 at 4K and how 
 \end{figure}
 
 \begin{keybox}{Why V0 Strongly Motivates GPU Parallelization}
-Going from 720p to 4K increases the pixel count by \textbf{9$\times$}. In V0, the three pixel-level stages---\textbf{Stage 2 Keypoint Detection (38.58\%)}, \textbf{Stage 1 Preprocessing (32.44\%)}, and \textbf{Stage 6 Warping \& Blending (24.64\%)}---all scale roughly 8--9$\times$ and consume \textbf{95.67\% of total 4K runtime} (up from 79.08\% at 720p). Meanwhile, Stages 3--5 stay small because keypoints are capped at 2000. Since almost 100\% of V0's work consists of independent pixel, keypoint, and trial computations, moving all six stages to the GPU in V1 unlocks massive parallelism.
+Going from 720p to 4K increases the time by \textbf{9$\times$}. In V0, the three pixel-level stages---\textbf{Stage 2 Keypoint Detection (38.58\%)}, \textbf{Stage 1 Preprocessing (32.44\%)}, and \textbf{Stage 6 Warping \& Blending (24.64\%)}---all scale roughly 8--9$\times$ and consume \textbf{95.67\% of total 4K runtime} (up from 79.08\% at 720p). Meanwhile, Stages 3--5 stay small because keypoints are capped at 2000. Since almost 100\% of V0's work consists of independent pixel, keypoint, and trial computations, moving all six stages to the GPU in V1 unlocks massive parallelism.
 \end{keybox}
 
 % ============================================================================
@@ -515,9 +654,7 @@ Going from 720p to 4K increases the pixel count by \textbf{9$\times$}. In V0, th
 
 \section{Overall GPU Pipeline Design}
 
-In \textbf{V1} (\texttt{src/v1/v1\_basic.cu}), every computation stage runs on the GPU using straightforward CUDA kernels that read and write directly to \textbf{global memory} (GPU VRAM). No advanced memory tricks (such as pinned host memory, shared-memory image tiles, constant cache, or CUDA streams) are enabled yet, so V1 establishes a clean GPU baseline.
-
-One important design choice already present in V1 is \textbf{keeping all intermediate data on the GPU}. Once the left and right RGB images are copied from CPU RAM to GPU VRAM at the start, Stages 1 through 6 pass GPU pointers directly to each other without copying intermediate grayscale images, keypoints, descriptors, or matches back to the CPU. Only tiny single-number counts (such as the number of matches and the final 9-element matrix $H$) and the final panorama image are transferred back to the CPU (Figure~\ref{fig:v1arch}).
+In \textbf{V1} (\texttt{src/v1/v1\_basic.cu}), every computation stage runs on the GPU using straightforward CUDA kernels that read and write directly to \textbf{global memory} (GPU VRAM).
 
 \begin{figure}[H]
   \centering
@@ -582,8 +719,7 @@ In CUDA, work is organized into a \textbf{grid} of \textbf{thread blocks}. For 2
     \midrule
     3. BRIEF & \texttt{getDescriptorKernel} & $(256)$ & $\lceil K/256\rceil$ & 1 keypoint: 256 rotated bit tests \\
     \midrule
-    \multirow{2}{*}{4. Matching} & \texttt{matchKernel} & $(256)$ & $\lceil K_L/256\rceil$ & 1 left point: compare all right points \\
-     & \texttt{compactMatchesKernel} & $(1)$ & $(1)$ & Scan $\le 2000$ slots into compact list \\
+    4. Matching & \texttt{matchKernel} & $(256)$ & $\lceil K_L/256\rceil$ & 1 left point: compare all right + \texttt{atomicAdd} \\
     \midrule
     \multirow{2}{*}{5. Homography} & \texttt{ransacKernel} & $(256)$ & $\lceil 2000/256\rceil = 8$ & 1 trial: \texttt{cuRAND} 4 pts + DLT + inliers \\
      & \texttt{selectBestKernel} & $(256)$ & $(1)$ & Shared-memory reduction for best $H$ \\
@@ -628,7 +764,7 @@ for (int k = 0; k < 8; k++) {
 \end{lstlisting}
 \end{minipage}
 
-Each thread tracks the best distance $d_1$ and second-best distance $d_2$. If $d_1 < 0.75 \cdot d_2$ (Lowe's ratio test), it writes the match into its own fixed slot \texttt{match\_slots[i]} (avoiding atomic contention). A small cleanup kernel (\texttt{compactMatchesKernel}) then packs the valid slots into a compact array \texttt{d\_matches} while preserving deterministic order.
+Each thread tracks the best distance $d_1$ and second-best distance $d_2$. If $d_1 < 0.75 \cdot d_2$ (Lowe's ratio test), it reserves an output slot directly using \texttt{atomicAdd(num\_matches, 1)} and writes the match straight into \texttt{d\_matches}, completing matching in a single kernel launch.
 
 \subsection{Stage 5: Homography Estimation (GPU \texttt{cuRAND})}
 
