@@ -176,6 +176,7 @@ Image run_v3_optimized(const Image& left, const Image& right, const ConfigParams
         size_t out_bytes = (size_t)out_w * out_h * 3 * sizeof(uint8_t);
         uint8_t* d_panorama = nullptr;
         CHECK_CUDA(cudaMalloc(&d_panorama, out_bytes));
+        panorama = Image(out_w, out_h, 3, true);
 
         gpu_timer.Start();
         v2::warpAndBlend(d_rgb_left, left.width, left.height, d_rgb_right, right.width,
@@ -183,7 +184,6 @@ Image run_v3_optimized(const Image& left, const Image& right, const ConfigParams
         gpu_timer.Stop();
         timing.warping_ms = gpu_timer.Elapsed();
 
-        panorama = Image(out_w, out_h, 3, true);
         gpu_timer.Start();
         CHECK_CUDA(cudaMemcpy(panorama.data, d_panorama, out_bytes, cudaMemcpyDeviceToHost));
         gpu_timer.Stop();

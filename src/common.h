@@ -35,7 +35,7 @@ struct Image {
                 throw runtime_error("cudaMallocHost failed");
             }
         } else {
-            data = new uint8_t[bytes]();
+            data = new uint8_t[bytes];
         }
     }
 

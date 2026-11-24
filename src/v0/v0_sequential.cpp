@@ -267,6 +267,10 @@ Image warpAndBlend(const Image& left, const Image& right, const Homography& H) {
                 panorama.data[out_idx + 0] = right_rgb[0];
                 panorama.data[out_idx + 1] = right_rgb[1];
                 panorama.data[out_idx + 2] = right_rgb[2];
+            } else {
+                panorama.data[out_idx + 0] = 0;
+                panorama.data[out_idx + 1] = 0;
+                panorama.data[out_idx + 2] = 0;
             }
         }
     }
