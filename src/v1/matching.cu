@@ -14,7 +14,7 @@ namespace v1 {
 
 __global__ void matchKernel(const BinaryDescriptor* desc_left, int num_left,
                             const BinaryDescriptor* desc_right, int num_right, float ratio_thresh,
-                            Match* match_slots) {
+                            Match* matches, int* num_matches) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= num_left) {
         return;
@@ -39,43 +39,28 @@ __global__ void matchKernel(const BinaryDescriptor* desc_left, int num_left,
         }
     }
 
-    // NOTE: Lowe's Ratio Test; write to fixed slot i so compaction keeps deterministic order
+    // NOTE: Lowe's Ratio Test; append valid matches directly with atomicAdd
     if (best_j != -1 && d1 < ratio_thresh * d2) {
-        match_slots[i].idx_a = i;
-        match_slots[i].idx_b = best_j;
-        match_slots[i].distance = d1;
-    } else {
-        match_slots[i].idx_a = -1;
-        match_slots[i].idx_b = -1;
-        match_slots[i].distance = 0;
+        int out_idx = atomicAdd(num_matches, 1);
+        matches[out_idx].idx_a = i;
+        matches[out_idx].idx_b = best_j;
+        matches[out_idx].distance = d1;
     }
-}
-
-__global__ void compactMatchesKernel(const Match* match_slots, int num_left, Match* matches,
-                                     int* num_matches) {
-    int count = 0;
-    for (int i = 0; i < num_left; ++i) {
-        if (match_slots[i].idx_a != -1) {
-            matches[count++] = match_slots[i];
-        }
-    }
-    *num_matches = count;
 }
 
 int keypointMatching(const BinaryDescriptor* d_desc_left, int num_left,
                      const BinaryDescriptor* d_desc_right, int num_right, float ratio_thresh,
-                     Match* d_match_slots, Match* d_matches, int* d_num_matches) {
+                     Match* d_matches, int* d_num_matches) {
     if (num_left <= 0 || num_right < 2) {
         return 0;
     }
 
+    CHECK_CUDA(cudaMemset(d_num_matches, 0, sizeof(int)));
+
     int block = 256;
     int grid = (num_left + block - 1) / block;
     matchKernel<<<grid, block>>>(d_desc_left, num_left, d_desc_right, num_right, ratio_thresh,
-                                 d_match_slots);
-    CHECK_CUDA(cudaGetLastError());
-
-    compactMatchesKernel<<<1, 1>>>(d_match_slots, num_left, d_matches, d_num_matches);
+                                 d_matches, d_num_matches);
     CHECK_CUDA(cudaGetLastError());
 
     int num_matches = 0;

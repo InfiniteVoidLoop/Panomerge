@@ -14,7 +14,7 @@ namespace v1 {
 
 int keypointMatching(const BinaryDescriptor* d_desc_left, int num_left,
                      const BinaryDescriptor* d_desc_right, int num_right, float ratio_thresh,
-                     Match* d_match_slots, Match* d_matches, int* d_num_matches);
+                     Match* d_matches, int* d_num_matches);
 
 }  // namespace v1
 

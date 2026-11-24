@@ -78,7 +78,6 @@ Image run_v2_optimized(const Image& left, const Image& right, const ConfigParams
     BinaryDescriptor* d_desc_left = nullptr;
     BinaryDescriptor* d_desc_right = nullptr;
 
-    Match* d_match_slots = nullptr;
     Match* d_matches = nullptr;
     int* d_num_matches = nullptr;
 
@@ -104,7 +103,6 @@ Image run_v2_optimized(const Image& left, const Image& right, const ConfigParams
     CHECK_CUDA(cudaMalloc(&d_desc_left, max_kept * sizeof(BinaryDescriptor)));
     CHECK_CUDA(cudaMalloc(&d_desc_right, max_kept * sizeof(BinaryDescriptor)));
 
-    CHECK_CUDA(cudaMalloc(&d_match_slots, max_kept * sizeof(Match)));
     CHECK_CUDA(cudaMalloc(&d_matches, max_kept * sizeof(Match)));
     CHECK_CUDA(cudaMalloc(&d_num_matches, sizeof(int)));
 
@@ -154,8 +152,7 @@ Image run_v2_optimized(const Image& left, const Image& right, const ConfigParams
     // Stage 4 (GPU): Feature Matching (Brute-Force Hamming + Lowe's Ratio Test)
     gpu_timer.Start();
     int num_matches = v1::keypointMatching(d_desc_left, num_kp_left, d_desc_right, num_kp_right,
-                                           params.ratio_thresh, d_match_slots, d_matches,
-                                           d_num_matches);
+                                           params.ratio_thresh, d_matches, d_num_matches);
     gpu_timer.Stop();
     timing.matching_ms = gpu_timer.Elapsed();
     timing.num_matches = num_matches;
@@ -226,7 +223,6 @@ Image run_v2_optimized(const Image& left, const Image& right, const ConfigParams
     CHECK_CUDA(cudaFree(d_patterns));
     CHECK_CUDA(cudaFree(d_desc_left));
     CHECK_CUDA(cudaFree(d_desc_right));
-    CHECK_CUDA(cudaFree(d_match_slots));
     CHECK_CUDA(cudaFree(d_matches));
     CHECK_CUDA(cudaFree(d_num_matches));
     CHECK_CUDA(cudaFree(d_cand_H));
