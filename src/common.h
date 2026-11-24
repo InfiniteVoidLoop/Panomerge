@@ -20,23 +20,33 @@ using namespace std;
 struct Image {
     int width{0}, height{0}, channels{0};
     uint8_t* data{nullptr};
+    size_t capacity{0};
     bool is_pinned{false};
 
     Image() = default;
 
-    Image(int w, int h, int c, bool pinned = false)
-        : width(w), height(h), channels(c), is_pinned(pinned) {
+    Image(int w, int h, int c, bool pinned = false) { resize(w, h, c, pinned); }
+
+    void resize(int w, int h, int c, bool pinned = false) {
         if (c != 1 && c != 3) {
             throw invalid_argument("Channels must be 1 or 3");
         }
         size_t bytes = (size_t)w * h * c;
-        if (is_pinned) {
-            if (cudaMallocHost(&data, bytes) != cudaSuccess) {
-                throw runtime_error("cudaMallocHost failed");
+        if (!data || bytes > capacity || pinned != is_pinned) {
+            release();
+            is_pinned = pinned;
+            if (is_pinned) {
+                if (cudaMallocHost(&data, bytes) != cudaSuccess) {
+                    throw runtime_error("cudaMallocHost failed");
+                }
+            } else {
+                data = new uint8_t[bytes];
             }
-        } else {
-            data = new uint8_t[bytes];
+            capacity = bytes;
         }
+        width = w;
+        height = h;
+        channels = c;
     }
 
     Image(const Image& other)
@@ -44,6 +54,7 @@ struct Image {
         if (other.data) {
             size_t bytes = (size_t)width * height * channels;
             data = new uint8_t[bytes];
+            capacity = bytes;
             copy(other.data, other.data + bytes, data);
         }
     }
@@ -58,6 +69,7 @@ struct Image {
             if (other.data) {
                 size_t bytes = (size_t)width * height * channels;
                 data = new uint8_t[bytes];
+                capacity = bytes;
                 copy(other.data, other.data + bytes, data);
             }
         }
@@ -69,11 +81,13 @@ struct Image {
           height(other.height),
           channels(other.channels),
           data(other.data),
+          capacity(other.capacity),
           is_pinned(other.is_pinned) {
         other.width = 0;
         other.height = 0;
         other.channels = 0;
         other.data = nullptr;
+        other.capacity = 0;
         other.is_pinned = false;
     }
 
@@ -84,11 +98,13 @@ struct Image {
             height = other.height;
             channels = other.channels;
             data = other.data;
+            capacity = other.capacity;
             is_pinned = other.is_pinned;
             other.width = 0;
             other.height = 0;
             other.channels = 0;
             other.data = nullptr;
+            other.capacity = 0;
             other.is_pinned = false;
         }
         return *this;
@@ -106,6 +122,7 @@ struct Image {
         width = 0;
         height = 0;
         channels = 0;
+        capacity = 0;
         is_pinned = false;
     }
 

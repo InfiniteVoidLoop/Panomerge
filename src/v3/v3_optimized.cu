@@ -101,6 +101,9 @@ Image run_v3_optimized(const Image& left, const Image& right, const ConfigParams
     CHECK_CUDA(cudaMalloc(&d_best_H, sizeof(Homography)));
     CHECK_CUDA(cudaMalloc(&d_best_inliers, sizeof(int)));
 
+    // Pre-allocate pinned output panorama buffer before pipeline starts
+    Image panorama(left.width * 3, left.height, 3, true);
+
     // Pinned H2D transfers (left.data and right.data are pinned via cudaMallocHost in main)
     gpu_timer.Start();
     CHECK_CUDA(cudaMemcpy(d_rgb_left, left.data, left_rgb_bytes, cudaMemcpyHostToDevice));
@@ -164,7 +167,6 @@ Image run_v3_optimized(const Image& left, const Image& right, const ConfigParams
 
     // Stage 6 (GPU): Constant-Cache FP32 H_inv + Direct Pinned D2H Panorama
     Homography H_inv;
-    Image panorama;
     if (!v1::invertHomography(out_H, H_inv)) {
         timing.warping_ms = 0.0;
         panorama = left;
@@ -176,7 +178,7 @@ Image run_v3_optimized(const Image& left, const Image& right, const ConfigParams
         size_t out_bytes = (size_t)out_w * out_h * 3 * sizeof(uint8_t);
         uint8_t* d_panorama = nullptr;
         CHECK_CUDA(cudaMalloc(&d_panorama, out_bytes));
-        panorama = Image(out_w, out_h, 3, true);
+        panorama.resize(out_w, out_h, 3, true);
 
         gpu_timer.Start();
         v2::warpAndBlend(d_rgb_left, left.width, left.height, d_rgb_right, right.width,
