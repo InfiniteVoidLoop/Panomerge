@@ -1358,9 +1358,9 @@ Figure~\ref{fig:nsys_v3_timeline} shows a zoomed-in 4K iteration of V3 in \textt
   \label{fig:nsys_v3_timeline}
 \end{figure}
 
-\subsection{End-to-End Performance Scaling (V0 through V3)}
+\subsection{End-to-End Performance Scaling (V2 vs V3)}
 
-Figure~\ref{fig:v3_scaling} illustrates the progression of both Host--Device transfer time and total 4K runtime across V1, V2, and V3, while Table~\ref{tab:v3_all_sites} summarizes full end-to-end speedups across all six datasets.
+Figure~\ref{fig:v3_scaling} compares Host--Device transfer time and total runtime between V2 and V3 across 720p, 1080p, and 4K, while Table~\ref{tab:v3_all_sites} summarizes V3 vs V2 across all six datasets.
 
 \begin{figure}[H]
   \centering
@@ -1369,10 +1369,10 @@ Figure~\ref{fig:v3_scaling} illustrates the progression of both Host--Device tra
     \begin{tikzpicture}
       \begin{axis}[
         ybar=4pt,
-        bar width=11pt,
+        bar width=12pt,
         width=\textwidth,
         height=5.2cm,
-        ymin=0, ymax=42,
+        ymin=0, ymax=33,
         ylabel={Transfer Time (ms)},
         symbolic x coords={720p, 1080p, 4K},
         xtick=data,
@@ -1385,9 +1385,9 @@ Figure~\ref{fig:v3_scaling} illustrates the progression of both Host--Device tra
         tick label style={font=\footnotesize},
         label style={font=\footnotesize}
       ]
-        \addplot[fill=warmorange!80, draw=warmorange!90!black] coordinates {(720p,6.360) (1080p,9.694) (4K,31.304)};
+        \addplot[fill=warmorange!80, draw=warmorange!90!black] coordinates {(720p,4.195) (1080p,9.258) (4K,25.817)};
         \addplot[fill=tealgreen!80, draw=tealgreen!90!black] coordinates {(720p,2.794) (1080p,3.693) (4K,12.611)};
-        \legend{V1/V2 (Pageable), V3 (Pinned)}
+        \legend{V2 (Pageable), V3 (Pinned)}
       \end{axis}
     \end{tikzpicture}
     \caption{Host--Device Transfer Time}
@@ -1397,11 +1397,11 @@ Figure~\ref{fig:v3_scaling} illustrates the progression of both Host--Device tra
     \centering
     \begin{tikzpicture}
       \begin{axis}[
-        ybar=3pt,
-        bar width=9pt,
+        ybar=4pt,
+        bar width=12pt,
         width=\textwidth,
         height=5.2cm,
-        ymin=0, ymax=62,
+        ymin=0, ymax=44,
         ylabel={Total Pipeline Time (ms)},
         symbolic x coords={720p, 1080p, 4K},
         xtick=data,
@@ -1410,38 +1410,37 @@ Figure~\ref{fig:v3_scaling} illustrates the progression of both Host--Device tra
         ymajorgrids=true,
         grid style=dashed,
         nodes near coords={\pgfmathprintnumber[fixed,precision=1]{\pgfplotspointmeta}},
-        nodes near coords style={font=\tiny, anchor=south},
+        nodes near coords style={font=\scriptsize, anchor=south},
         tick label style={font=\footnotesize},
         label style={font=\footnotesize}
       ]
-        \addplot[fill=warmorange!80, draw=warmorange!90!black] coordinates {(720p,9.603) (1080p,15.982) (4K,49.177)};
         \addplot[fill=accentblue!80, draw=navyblue] coordinates {(720p,7.382) (1080p,14.328) (4K,35.596)};
         \addplot[fill=tealgreen!80, draw=tealgreen!90!black] coordinates {(720p,7.882) (1080p,8.755) (4K,24.269)};
-        \legend{V1, V2, V3}
+        \legend{V2 (Pageable), V3 (Pinned)}
       \end{axis}
     \end{tikzpicture}
-    \caption{End-to-End Runtime (V1 $\to$ V2 $\to$ V3)}
+    \caption{End-to-End Runtime (V2 vs V3)}
   \end{subfigure}
-  \caption{Multi-resolution transfer and end-to-end scaling on \texttt{site1\_outdoor} (\texttt{-{}-runs 5}; 4K V2 bar uses controlled back-to-back timing). V3 reaches \textbf{24.269 ms} at 4K (\textbf{70.64$\times$} over V0).}
+  \caption{Multi-resolution transfer and end-to-end comparison between V2 and V3 on \texttt{site1\_outdoor} (\texttt{-{}-runs 5}). V3 cuts 4K runtime from \textbf{35.596 ms} to \textbf{24.269 ms} (\textbf{1.47$\times$} faster than V2).}
   \label{fig:v3_scaling}
 \end{figure}
 
 \begin{table}[H]
   \centering
-  \caption{End-to-end runtime (ms) and speedup across all 6 datasets: V0 through V3 (\texttt{-{}-runs 5}).}
+  \caption{End-to-end runtime (ms) and speedup of V3 over V2 across all 6 datasets (\texttt{-{}-runs 5}).}
   \label{tab:v3_all_sites}
   \scriptsize
-  \setlength{\tabcolsep}{3.8pt}
-  \begin{tabular}{@{} l r r r r r c c @{}}
+  \setlength{\tabcolsep}{5pt}
+  \begin{tabular}{@{} l r r r c @{}}
     \toprule
-    \textbf{Dataset} & \textbf{V0 Avg} & \textbf{V1 Avg} & \textbf{V2 Avg} & \textbf{V3 Avg} & \textbf{V3 Min} & \textbf{V3 vs V2} & \textbf{V3 vs V0} \\
+    \textbf{Dataset} & \textbf{V2 Avg (ms)} & \textbf{V3 Avg (ms)} & \textbf{V3 Min (ms)} & \textbf{V3 vs V2} \\
     \midrule
-    \texttt{site1\_outdoor/720p} & 240.769 & 9.603 & 7.382 & \textbf{7.882} & 6.665 & 0.94$\times$ & \textbf{30.55$\times$} \\
-    \texttt{site1\_outdoor/1080p} & 494.895 & 15.982 & 14.328 & \textbf{8.755} & 7.298 & \textbf{1.64$\times$} & \textbf{56.53$\times$} \\
-    \texttt{site1\_outdoor/4k} & 1714.270 & 49.177 & 35.596 & \textbf{24.269} & \textbf{20.860} & \textbf{1.47$\times$} & \textbf{70.64$\times$} \\
-    \texttt{site2\_building/720p} & 290.765 & 11.287 & 6.111 & \textbf{6.461} & 5.564 & 0.95$\times$ & \textbf{45.00$\times$} \\
-    \texttt{site3\_indoor/720p} & 227.103 & 5.592 & 5.907 & \textbf{3.282} & \textbf{2.457} & \textbf{1.80$\times$} & \textbf{69.20$\times$} \\
-    \texttt{challenging/720p} & 274.199 & 7.703 & 10.193 & \textbf{4.167} & \textbf{3.259} & \textbf{2.45$\times$} & \textbf{65.80$\times$} \\
+    \texttt{site1\_outdoor/720p} & 7.382 & 7.882 & 6.665 & 0.94$\times$ \\
+    \texttt{site1\_outdoor/1080p} & 14.328 & \textbf{8.755} & 7.298 & \textbf{1.64$\times$} \\
+    \texttt{site1\_outdoor/4k} & 35.596 & \textbf{24.269} & \textbf{20.860} & \textbf{1.47$\times$} \\
+    \texttt{site2\_building/720p} & 6.111 & 6.461 & 5.564 & 0.95$\times$ \\
+    \texttt{site3\_indoor/720p} & 5.907 & \textbf{3.282} & \textbf{2.457} & \textbf{1.80$\times$} \\
+    \texttt{challenging/720p} & 10.193 & \textbf{4.167} & \textbf{3.259} & \textbf{2.45$\times$} \\
     \bottomrule
   \end{tabular}
 \end{table}
