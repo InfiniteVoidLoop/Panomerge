@@ -1038,14 +1038,14 @@ To verify exactly where the GPU spends time in V1, we profiled the 4K benchmark 
   \end{tabular}
 \end{table}
 
-Figure~\ref{fig:nsys_v1_timeline} zooms into a single 4K iteration in \texttt{nsys-ui}. From left to right, the timeline shows the two pageable \texttt{HtoD} input copies (green), Left and Right execution of Stages~1--3, single-pass Stages~4--6 (\texttt{v1::warpBlendKernel}), and then a $\sim$25 ms idle gap before the pageable \texttt{DtoH} panorama copy (red) while the CPU allocates and stages the 70 MB pageable output buffer.
+Figure~\ref{fig:nsys_v1_timeline} zooms into a single 4K iteration in \texttt{nsys-ui}. From left to right, the timeline shows the two pageable \texttt{HtoD} input copies (green), Left and Right execution of Stages~1--3 (\texttt{rgbToGrayKernel}, \texttt{boxBlurKernel}, \texttt{fastCornerKernel}, \texttt{nmsKernel}), single-pass Stages~4--6 (\texttt{v1::warpBlendKernel}), and the long pageable \texttt{DtoH} panorama copy (red) dominating the timeline with zero overlap between compute and transfers.
 
 \begin{figure}[H]
   \centering
   \setlength{\fboxsep}{0pt}
   \setlength{\fboxrule}{0.5pt}
   \fcolorbox{gray!50}{white}{\includegraphics[width=0.99\textwidth]{img/nsys_v1_4k.png}}
-  \caption{Nsight Systems (\texttt{nsys-ui}) GPU hardware timeline zoomed into one 4K iteration of V1. Stages 1--2 run twice (Left then Right), Stage 6 runs once, and pageable \texttt{HtoD} (green) / \texttt{DtoH} (red) transfers leave a wide idle gap before \texttt{DtoH} with zero compute--transfer overlap.}
+  \caption{Nsight Systems (\texttt{nsys-ui}) GPU hardware timeline zoomed into one 4K iteration of V1. Stages 1--2 run twice (Left then Right), Stage 6 runs once, and serial pageable \texttt{HtoD} (green) / \texttt{DtoH} (red) transfers dominate the timeline with zero compute--transfer overlap.}
   \label{fig:nsys_v1_timeline}
 \end{figure}
 
