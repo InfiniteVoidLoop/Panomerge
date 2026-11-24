@@ -65,23 +65,6 @@ __global__ void fastCornerKernel(const uint8_t* gray, float* score_map, int widt
     int high_thresh = center_val + threshold;
     int low_thresh = center_val - threshold;
 
-    // FAST-9 lossless high-speed check on the 4 cardinal circle offsets {0, 4, 8, 12}
-    int hi_cnt = 0;
-    int lo_cnt = 0;
-    for (int c = 0; c < 4; ++c) {
-        int idx = c * 4;
-        int val = s_gray[sx + offsets[idx][0]][sy + offsets[idx][1]];
-        if (val > high_thresh) {
-            hi_cnt++;
-        } else if (val < low_thresh) {
-            lo_cnt++;
-        }
-    }
-    if (hi_cnt < 2 && lo_cnt < 2) {
-        score_map[x * width + y] = 0.0f;
-        return;
-    }
-
     int brighter_count = 0;
     int darker_count = 0;
     bool is_corner = false;

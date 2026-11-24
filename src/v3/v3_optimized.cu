@@ -2,10 +2,7 @@
 // File:        v3_optimized.cu
 // Author:      Dang Vo Hong Phuc (InfiniteVoidLoop)
 // Created:     2026-11-19
-// Description: Version 3 GPU pipeline orchestrator — builds on V2 Pinned Host
-//              Memory with Stage 1 kernel fusion + shared tile + constant blur,
-//              Stage 2 shared-tile FAST-9 + NMS, and Stage 6 constant H_inv +
-//              reciprocal reduction + 4x coarsening.
+// Description: V3 GPU pipeline (V2 kernels + direct pinned host memory).
 // ============================================================================
 
 #include <cuda_runtime.h>
@@ -16,14 +13,14 @@
 
 #include "common.h"
 #include "cuda_utils.cuh"
-#include "fast_9.cuh"
-#include "preprocessing.cuh"
 #include "v1/brief.cuh"
 #include "v1/homography.cuh"
 #include "v1/matching.cuh"
 #include "v1/warp_blend.cuh"
+#include "v2/fast_9.cuh"
+#include "v2/preprocessing.cuh"
+#include "v2/warp_blend.cuh"
 #include "versions.h"
-#include "warp_blend.cuh"
 
 using namespace std;
 
@@ -51,7 +48,7 @@ Image run_v3_optimized(const Image& left, const Image& right, const ConfigParams
     int max_kept = params.max_keypoints;
     int num_iters = params.ransac_iterations;
 
-    // Pinned host buffers (inherited from V2)
+    // Allocate pinned host buffers directly with cudaMallocHost
     BriefPair* h_patterns = nullptr;
     Homography* h_best_H = nullptr;
     int* h_best_inliers = nullptr;
@@ -104,27 +101,27 @@ Image run_v3_optimized(const Image& left, const Image& right, const ConfigParams
     CHECK_CUDA(cudaMalloc(&d_best_H, sizeof(Homography)));
     CHECK_CUDA(cudaMalloc(&d_best_inliers, sizeof(int)));
 
-    // Pinned H2D transfers + constant blur kernel upload
+    // Pinned H2D transfers (left.data and right.data are pinned via cudaMallocHost in main)
     gpu_timer.Start();
     CHECK_CUDA(cudaMemcpy(d_rgb_left, left.data, left_rgb_bytes, cudaMemcpyHostToDevice));
     CHECK_CUDA(cudaMemcpy(d_rgb_right, right.data, right_rgb_bytes, cudaMemcpyHostToDevice));
-    v3::uploadBlurKernel(h_blur_kernel.data(), params.filter_width);
+    v2::uploadBlurKernel(h_blur_kernel.data(), params.filter_width);
     CHECK_CUDA(cudaMemcpy(d_patterns, h_patterns, pattern_bytes, cudaMemcpyHostToDevice));
     gpu_timer.Stop();
     timing.transfer_ms = gpu_timer.Elapsed();
 
-    // Stage 1 (GPU): Fused RGB -> Grayscale + Shared-Tile 2D Box Blur
+    // Stage 1 (GPU): Fused RGB -> Grayscale + Shared-Tile 2D Box Blur (from V2)
     gpu_timer.Start();
-    v3::preprocessing(d_rgb_left, d_blur_left, left.width, left.height, params.filter_width);
-    v3::preprocessing(d_rgb_right, d_blur_right, right.width, right.height, params.filter_width);
+    v2::preprocessing(d_rgb_left, d_blur_left, left.width, left.height, params.filter_width);
+    v2::preprocessing(d_rgb_right, d_blur_right, right.width, right.height, params.filter_width);
     gpu_timer.Stop();
     timing.preprocess_ms = gpu_timer.Elapsed();
 
-    // Stage 2 (GPU): Shared-Tile FAST-9 + Shared-Tile NMS + Top-K + Orientation
+    // Stage 2 (GPU): Shared-Tile FAST-9 + Early Rejection + NMS + Top-K + Orientation (from V2)
     gpu_timer.Start();
-    int num_kp_left = v3::keypointDetection(d_blur_left, d_score_map, d_kp_left, d_num_candidates,
+    int num_kp_left = v2::keypointDetection(d_blur_left, d_score_map, d_kp_left, d_num_candidates,
                                             max_candidates, left.width, left.height, params);
-    int num_kp_right = v3::keypointDetection(d_blur_right, d_score_map, d_kp_right, d_num_candidates,
+    int num_kp_right = v2::keypointDetection(d_blur_right, d_score_map, d_kp_right, d_num_candidates,
                                              max_candidates, right.width, right.height, params);
     gpu_timer.Stop();
     timing.keypoints_ms = gpu_timer.Elapsed();
@@ -165,7 +162,7 @@ Image run_v3_optimized(const Image& left, const Image& right, const ConfigParams
     out_H = *h_best_H;
     timing.num_inliers = *h_best_inliers;
 
-    // Stage 6 (GPU): Constant-Cache H_inv + Reciprocal + 4x Coarsened Warping & Blending
+    // Stage 6 (GPU): Constant-Cache FP32 H_inv + Direct Pinned D2H Panorama
     Homography H_inv;
     Image panorama;
     if (!v1::invertHomography(out_H, H_inv)) {
@@ -181,7 +178,7 @@ Image run_v3_optimized(const Image& left, const Image& right, const ConfigParams
         CHECK_CUDA(cudaMalloc(&d_panorama, out_bytes));
 
         gpu_timer.Start();
-        v3::warpAndBlend(d_rgb_left, left.width, left.height, d_rgb_right, right.width,
+        v2::warpAndBlend(d_rgb_left, left.width, left.height, d_rgb_right, right.width,
                          right.height, d_panorama, out_w, out_h, offset_x, offset_y, H_inv);
         gpu_timer.Stop();
         timing.warping_ms = gpu_timer.Elapsed();

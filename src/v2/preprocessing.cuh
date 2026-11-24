@@ -2,22 +2,21 @@
 // File:        preprocessing.cuh
 // Author:      Dang Vo Hong Phuc (InfiniteVoidLoop)
 // Created:     2026-11-19
-// Description: V3 CUDA header for Stage 1 fused RGB->Grayscale + Box Blur
-//              using shared memory halo tiling and constant filter weights.
+// Description: V2 Stage 1 preprocessing header.
 // ============================================================================
 
-#ifndef V3_PREPROCESSING_CUH
-#define V3_PREPROCESSING_CUH
+#ifndef V2_PREPROCESSING_CUH
+#define V2_PREPROCESSING_CUH
 
 #include <cstdint>
 
-namespace v3 {
+namespace v2 {
 
 void uploadBlurKernel(const float* h_kernel, int filter_width);
 
 void preprocessing(const uint8_t* d_rgb, uint8_t* d_blurred, int width, int height,
                    int filter_width);
 
-}  // namespace v3
+}  // namespace v2
 
-#endif  // V3_PREPROCESSING_CUH
+#endif  // V2_PREPROCESSING_CUH

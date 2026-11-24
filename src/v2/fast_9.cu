@@ -2,9 +2,7 @@
 // File:        fast_9.cu
 // Author:      Dang Vo Hong Phuc (InfiniteVoidLoop)
 // Created:     2026-11-19
-// Description: V3 CUDA implementation of Stage 2 FAST-9 Keypoint Detection
-//              using shared memory halo tiles for fastCornerKernel and nmsKernel,
-//              plus 4-cardinal early rejection.
+// Description: V2 Stage 2 FAST-9 keypoint detection (shared memory halo tile).
 // ============================================================================
 
 #include <cuda_runtime.h>
@@ -20,7 +18,7 @@
 
 using namespace std;
 
-namespace v3 {
+namespace v2 {
 
 // Block (16, 16) + radius 3 halo => 22x22 shared grayscale tile
 __global__ void fastCornerKernel(const uint8_t* gray, float* score_map,
@@ -64,23 +62,6 @@ __global__ void fastCornerKernel(const uint8_t* gray, float* score_map,
     int center_val = s_gray[sx][sy];
     int high_thresh = center_val + threshold;
     int low_thresh = center_val - threshold;
-
-    // FAST-9 lossless high-speed check on the 4 cardinal circle offsets {0, 4, 8, 12}
-    int hi_cnt = 0;
-    int lo_cnt = 0;
-    for (int c = 0; c < 4; ++c) {
-        int idx = c * 4;
-        int val = s_gray[sx + offsets[idx][0]][sy + offsets[idx][1]];
-        if (val > high_thresh) {
-            hi_cnt++;
-        } else if (val < low_thresh) {
-            lo_cnt++;
-        }
-    }
-    if (hi_cnt < 2 && lo_cnt < 2) {
-        score_map[x * width + y] = 0.0f;
-        return;
-    }
 
     int brighter_count = 0;
     int darker_count = 0;
@@ -236,4 +217,4 @@ int keypointDetection(const uint8_t* d_gray, float* d_score_map, Keypoint* d_can
     return num_kept;
 }
 
-}  // namespace v3
+}  // namespace v2

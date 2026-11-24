@@ -2,9 +2,7 @@
 // File:        warp_blend.cu
 // Author:      Dang Vo Hong Phuc (InfiniteVoidLoop)
 // Created:     2026-11-23
-// Description: V4 CUDA implementation of Stage 6 Warping & Blending with
-//              row-range partitioning [row_start, row_end) and CUDA stream
-//              support to overlap rendering with async D2H panorama transfers.
+// Description: V4 Stage 6 row-range streamed warping and blending.
 // ============================================================================
 
 #include <cuda_runtime.h>
@@ -19,32 +17,32 @@ using namespace std;
 
 namespace v4 {
 
-__constant__ double c_H_inv[9];
+__constant__ float c_H_inv[9];
 
-__device__ double clampByte(double val) {
-    if (val < 0.0) {
-        return 0.0;
+__device__ float clampByte(float val) {
+    if (val < 0.0f) {
+        return 0.0f;
     }
-    if (val > 255.0) {
-        return 255.0;
+    if (val > 255.0f) {
+        return 255.0f;
     }
     return val;
 }
 
-__device__ void bilinear(const uint8_t* img, int width, int height, double x, double y,
+__device__ void bilinear(const uint8_t* img, int width, int height, float x, float y,
                          uint8_t out_rgb[3]) {
     int x0 = floor(x);
     int y0 = floor(y);
     int x1 = min(x0 + 1, height - 1);
     int y1 = min(y0 + 1, width - 1);
 
-    double wx = x - x0;
-    double wy = y - y0;
+    float wx = x - x0;
+    float wy = y - y0;
 
-    double w00 = (1.0 - wx) * (1.0 - wy);
-    double w01 = (1.0 - wx) * wy;
-    double w10 = wx * (1.0 - wy);
-    double w11 = wx * wy;
+    float w00 = (1.0f - wx) * (1.0f - wy);
+    float w01 = (1.0f - wx) * wy;
+    float w10 = wx * (1.0f - wy);
+    float w11 = wx * wy;
 
     int idx00 = (x0 * width + y0) * 3;
     int idx01 = (x0 * width + y1) * 3;
@@ -60,77 +58,66 @@ __device__ void bilinear(const uint8_t* img, int width, int height, double x, do
 __global__ void warpBlendKernel(const uint8_t* left, int left_w, int left_h, const uint8_t* right,
                                 int right_w, int right_h, uint8_t* panorama, int out_w, int out_h,
                                 int offset_x, int offset_y, int row_start, int row_end) {
-    int base_y = (blockIdx.x * blockDim.x + threadIdx.x) * 4;
+    int out_y = blockIdx.x * blockDim.x + threadIdx.x;
     int out_x = row_start + blockIdx.y * blockDim.y + threadIdx.y;
-    if (out_x >= row_end || out_x >= out_h || base_y >= out_w) {
+    if (out_x >= row_end || out_x >= out_h || out_y >= out_w) {
         return;
     }
 
     int lx = out_x + offset_x;
-    bool row_in_left = (lx >= 0 && lx < left_h);
-    int base_ly = base_y + offset_y;
+    int ly = out_y + offset_y;
+    bool in_left = (lx >= 0 && lx < left_h && ly >= 0 && ly < left_w);
 
-    // Row-invariant base terms from __constant__ c_H_inv for 4 horizontal pixels
-    double w_base = c_H_inv[6] * lx + c_H_inv[7] * base_ly + c_H_inv[8];
-    double nx_base = c_H_inv[0] * lx + c_H_inv[1] * base_ly + c_H_inv[2];
-    double ny_base = c_H_inv[3] * lx + c_H_inv[4] * base_ly + c_H_inv[5];
+    float w = c_H_inv[6] * lx + c_H_inv[7] * ly + c_H_inv[8];
+    bool in_right = false;
+    float rx = 0.0f;
+    float ry = 0.0f;
+    if (fabs(w) > 1e-9f) {
+        float inv_w = 1.0f / w;
+        rx = (c_H_inv[0] * lx + c_H_inv[1] * ly + c_H_inv[2]) * inv_w;
+        ry = (c_H_inv[3] * lx + c_H_inv[4] * ly + c_H_inv[5]) * inv_w;
+        in_right = (rx >= 0.0f && rx < right_h - 1 && ry >= 0.0f && ry < right_w - 1);
+    }
 
-    for (int p = 0; p < 4; ++p) {
-        int out_y = base_y + p;
-        if (out_y >= out_w) {
-            return;
+    int out_idx = (out_x * out_w + out_y) * 3;
+
+    if (in_left && in_right) {
+        uint8_t right_rgb[3];
+        bilinear(right, right_w, right_h, rx, ry, right_rgb);
+        int left_idx = (lx * left_w + ly) * 3;
+
+        float dist_left = left_w - 1 - ly;
+        float dist_right = ry;
+        float alpha = dist_left / (dist_left + dist_right + 1e-6f);
+        float inv_alpha = 1.0f - alpha;
+
+        for (int c = 0; c < 3; ++c) {
+            panorama[out_idx + c] = alpha * left[left_idx + c] + inv_alpha * right_rgb[c];
         }
-
-        int ly = base_ly + p;
-        bool in_left = row_in_left && (ly >= 0 && ly < left_w);
-
-        double w = w_base + p * c_H_inv[7];
-        bool in_right = false;
-        double rx = 0.0;
-        double ry = 0.0;
-        if (fabs(w) > 1e-9) {
-            double inv_w = 1.0 / w;
-            rx = (nx_base + p * c_H_inv[1]) * inv_w;
-            ry = (ny_base + p * c_H_inv[4]) * inv_w;
-            in_right = (rx >= 0.0 && rx < right_h - 1 && ry >= 0.0 && ry < right_w - 1);
-        }
-
-        int out_idx = (out_x * out_w + out_y) * 3;
-
-        if (in_left && in_right) {
-            uint8_t right_rgb[3];
-            bilinear(right, right_w, right_h, rx, ry, right_rgb);
-            int left_idx = (lx * left_w + ly) * 3;
-
-            double dist_left = left_w - 1 - ly;
-            double dist_right = ry;
-            double alpha = dist_left / (dist_left + dist_right + 1e-6);
-            double inv_alpha = 1.0 - alpha;
-
-            for (int c = 0; c < 3; ++c) {
-                panorama[out_idx + c] = alpha * left[left_idx + c] + inv_alpha * right_rgb[c];
-            }
-        } else if (in_left) {
-            int left_idx = (lx * left_w + ly) * 3;
-            panorama[out_idx + 0] = left[left_idx + 0];
-            panorama[out_idx + 1] = left[left_idx + 1];
-            panorama[out_idx + 2] = left[left_idx + 2];
-        } else if (in_right) {
-            uint8_t right_rgb[3];
-            bilinear(right, right_w, right_h, rx, ry, right_rgb);
-            panorama[out_idx + 0] = right_rgb[0];
-            panorama[out_idx + 1] = right_rgb[1];
-            panorama[out_idx + 2] = right_rgb[2];
-        } else {
-            panorama[out_idx + 0] = 0;
-            panorama[out_idx + 1] = 0;
-            panorama[out_idx + 2] = 0;
-        }
+    } else if (in_left) {
+        int left_idx = (lx * left_w + ly) * 3;
+        panorama[out_idx + 0] = left[left_idx + 0];
+        panorama[out_idx + 1] = left[left_idx + 1];
+        panorama[out_idx + 2] = left[left_idx + 2];
+    } else if (in_right) {
+        uint8_t right_rgb[3];
+        bilinear(right, right_w, right_h, rx, ry, right_rgb);
+        panorama[out_idx + 0] = right_rgb[0];
+        panorama[out_idx + 1] = right_rgb[1];
+        panorama[out_idx + 2] = right_rgb[2];
+    } else {
+        panorama[out_idx + 0] = 0;
+        panorama[out_idx + 1] = 0;
+        panorama[out_idx + 2] = 0;
     }
 }
 
 void uploadInverseHomography(const Homography& H_inv) {
-    CHECK_CUDA(cudaMemcpyToSymbol(c_H_inv, H_inv.data, 9 * sizeof(double)));
+    float h_inv_f[9];
+    for (int i = 0; i < 9; ++i) {
+        h_inv_f[i] = static_cast<float>(H_inv.data[i]);
+    }
+    CHECK_CUDA(cudaMemcpyToSymbol(c_H_inv, h_inv_f, 9 * sizeof(float)));
 }
 
 void warpAndBlendRange(const uint8_t* d_left, int left_w, int left_h, const uint8_t* d_right,
@@ -143,9 +130,7 @@ void warpAndBlendRange(const uint8_t* d_left, int left_w, int left_h, const uint
     }
 
     dim3 block(16, 16);
-    int grid_x = ((out_w + 3) / 4 + block.x - 1) / block.x;
-    int grid_y = (strip_h + block.y - 1) / block.y;
-    dim3 grid(grid_x, grid_y);
+    dim3 grid((out_w + block.x - 1) / block.x, (strip_h + block.y - 1) / block.y);
 
     warpBlendKernel<<<grid, block, 0, stream>>>(d_left, left_w, left_h, d_right, right_w, right_h,
                                                 d_panorama, out_w, out_h, offset_x, offset_y,

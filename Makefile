@@ -29,10 +29,10 @@ SRCS      := src/main.cu \
              src/v1/homography.cu \
              src/v1/warp_blend.cu \
              src/v2/v2_optimized.cu \
+             src/v2/preprocessing.cu \
+             src/v2/fast_9.cu \
+             src/v2/warp_blend.cu \
              src/v3/v3_optimized.cu \
-             src/v3/preprocessing.cu \
-             src/v3/fast_9.cu \
-             src/v3/warp_blend.cu \
              src/v4/v4_optimized.cu \
              src/v4/preprocessing.cu \
              src/v4/fast_9.cu \

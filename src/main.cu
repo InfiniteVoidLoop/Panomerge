@@ -136,8 +136,8 @@ int main(int argc, char** argv) {
     printGpuInfo();
     printf("===========================================================================\n");
 
-    // Load input images (directly into pinned memory for V2+)
-    bool use_pinned = (version >= 2);
+    // Load input images (directly into pinned memory for V3+)
+    bool use_pinned = (version >= 3);
     Image left_img, right_img;
     if (!loadImageRGB(left_path, left_img, use_pinned) ||
         !loadImageRGB(right_path, right_img, use_pinned)) {

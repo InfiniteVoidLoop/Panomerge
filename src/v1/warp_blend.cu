@@ -17,15 +17,15 @@ using namespace std;
 
 namespace v1 {
 
-__device__ void bilinear(const uint8_t* img, int width, int height, double x, double y,
+__device__ void bilinear(const uint8_t* img, int width, int height, float x, float y,
                          uint8_t out_rgb[3]) {
     int x0 = floor(x);
     int y0 = floor(y);
     int x1 = min(x0 + 1, height - 1);
     int y1 = min(y0 + 1, width - 1);
 
-    double wx = x - x0;
-    double wy = y - y0;
+    float wx = x - x0;
+    float wy = y - y0;
 
     int idx00 = (x0 * width + y0) * 3;
     int idx01 = (x0 * width + y1) * 3;
@@ -33,12 +33,12 @@ __device__ void bilinear(const uint8_t* img, int width, int height, double x, do
     int idx11 = (x1 * width + y1) * 3;
 
     for (int c = 0; c < 3; ++c) {
-        double val = (1.0 - wx) * (1.0 - wy) * img[idx00 + c] + (1.0 - wx) * wy * img[idx01 + c] +
-                     wx * (1.0 - wy) * img[idx10 + c] + wx * wy * img[idx11 + c];
-        if (val < 0.0) {
-            val = 0.0;
-        } else if (val > 255.0) {
-            val = 255.0;
+        float val = (1.0f - wx) * (1.0f - wy) * img[idx00 + c] + (1.0f - wx) * wy * img[idx01 + c] +
+                    wx * (1.0f - wy) * img[idx10 + c] + wx * wy * img[idx11 + c];
+        if (val < 0.0f) {
+            val = 0.0f;
+        } else if (val > 255.0f) {
+            val = 255.0f;
         }
         out_rgb[c] = val;
     }
@@ -58,14 +58,18 @@ __global__ void warpBlendKernel(const uint8_t* left, int left_w, int left_h, con
 
     bool in_left = (lx >= 0 && lx < left_h && ly >= 0 && ly < left_w);
 
-    double w = H_inv.data[6] * lx + H_inv.data[7] * ly + H_inv.data[8];
+    float h0 = H_inv.data[0], h1 = H_inv.data[1], h2 = H_inv.data[2];
+    float h3 = H_inv.data[3], h4 = H_inv.data[4], h5 = H_inv.data[5];
+    float h6 = H_inv.data[6], h7 = H_inv.data[7], h8 = H_inv.data[8];
+
+    float w = h6 * lx + h7 * ly + h8;
     bool in_right = false;
-    double rx = 0.0;
-    double ry = 0.0;
-    if (fabs(w) > 1e-9) {
-        rx = (H_inv.data[0] * lx + H_inv.data[1] * ly + H_inv.data[2]) / w;
-        ry = (H_inv.data[3] * lx + H_inv.data[4] * ly + H_inv.data[5]) / w;
-        in_right = (rx >= 0.0 && rx < right_h - 1 && ry >= 0.0 && ry < right_w - 1);
+    float rx = 0.0f;
+    float ry = 0.0f;
+    if (fabs(w) > 1e-9f) {
+        rx = (h0 * lx + h1 * ly + h2) / w;
+        ry = (h3 * lx + h4 * ly + h5) / w;
+        in_right = (rx >= 0.0f && rx < right_h - 1 && ry >= 0.0f && ry < right_w - 1);
     }
 
     int out_idx = (out_x * out_w + out_y) * 3;
@@ -75,12 +79,12 @@ __global__ void warpBlendKernel(const uint8_t* left, int left_w, int left_h, con
         bilinear(right, right_w, right_h, rx, ry, right_rgb);
         int left_idx = (lx * left_w + ly) * 3;
 
-        double dist_left = left_w - 1 - ly;
-        double dist_right = ry;
-        double alpha = dist_left / (dist_left + dist_right + 1e-6);
+        float dist_left = left_w - 1 - ly;
+        float dist_right = ry;
+        float alpha = dist_left / (dist_left + dist_right + 1e-6f);
 
         for (int c = 0; c < 3; ++c) {
-            double blended = alpha * left[left_idx + c] + (1.0 - alpha) * right_rgb[c];
+            float blended = alpha * left[left_idx + c] + (1.0f - alpha) * right_rgb[c];
             panorama[out_idx + c] = blended;
         }
     } else if (in_left) {
