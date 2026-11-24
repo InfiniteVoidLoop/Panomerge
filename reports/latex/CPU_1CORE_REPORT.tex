@@ -1347,6 +1347,17 @@ Table~\ref{tab:v3_nsys_mem} compares the exact 6-run 4K \texttt{cudaMemcpy} tele
   \end{tabular}
 \end{table}
 
+Figure~\ref{fig:nsys_v3_timeline} shows a zoomed-in 4K iteration of V3 in \texttt{nsys-ui}. Compared to V2's long pageable bars (75.4\% of GPU activity), direct pinned DMA shrinks both \texttt{HtoD} (teal, $\sim$4.5 ms) and \texttt{DtoH} (purple, $\sim$5.5 ms) dramatically, cutting total memory copy share down to \textbf{45.9\%} and executing the entire 4K iteration cleanly back-to-back.
+
+\begin{figure}[H]
+  \centering
+  \setlength{\fboxsep}{0pt}
+  \setlength{\fboxrule}{0.5pt}
+  \fcolorbox{gray!50}{white}{\includegraphics[width=0.99\textwidth]{img/nsys_v3_4k.png}}
+  \caption{Nsight Systems (\texttt{nsys-ui}) GPU hardware timeline zoomed into one 4K iteration of V3. Direct pinned DMA shrinks \texttt{HtoD} (teal) and \texttt{DtoH} (purple) transfers to 45.9\% of GPU hardware activity (down from 75.4\% in V2), with zero allocation stalls between Stage 5 and Stage 6.}
+  \label{fig:nsys_v3_timeline}
+\end{figure}
+
 \subsection{End-to-End Performance Scaling (V0 through V3)}
 
 Figure~\ref{fig:v3_scaling} illustrates the progression of both Host--Device transfer time and total 4K runtime across V1, V2, and V3, while Table~\ref{tab:v3_all_sites} summarizes full end-to-end speedups across all six datasets.
