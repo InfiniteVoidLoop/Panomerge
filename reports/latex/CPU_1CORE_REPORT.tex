@@ -1125,14 +1125,9 @@ In \texttt{src/v2/preprocessing.cu}, V2 merges \texttt{rgbToGrayKernel} and \tex
 
 In \texttt{src/v2/fast\_9.cu}, V2 optimizes \texttt{v2::fastCornerKernel} by having each $(16, 16)$ thread block cooperatively load a $22 \times 22$ grayscale tile (radius 3 halo matching the FAST-9 Bresenham circle) into \texttt{\_\_shared\_\_ uint8\_t s\_gray[22][22]} once, replacing 17 repeated global-memory reads per thread with fast on-chip shared-memory reads. For \texttt{v2::nmsKernel}, over 98\% of pixels already have \texttt{score <= 0} and exit on the first check, so keeping this sparse early exit avoids unnecessary shared-memory tile loads.
 
-\subsection{Stage 6: Constant-Memory \texorpdfstring{$H^{-1}$}{H-inv}, Single Reciprocal, and Hoisted Bilinear Weights}
+\subsection{Stage 6: Constant-Memory \texorpdfstring{$H^{-1}$}{H-inv}}
 
-In \texttt{src/v2/warp\_blend.cu}, V2 keeps the clean one-thread-per-output-pixel mapping and optimizes \texttt{v2::warpBlendKernel}:
-\begin{itemize}[leftmargin=1.8em]
-  \item \textbf{Constant-Memory Matrix Cache:} The 9 \texttt{float} entries of $H^{-1}$ are uploaded once via \texttt{cudaMemcpyToSymbol} into \texttt{\_\_constant\_\_ float c\_H\_inv[9]}, broadcasting the matrix across every warp via constant cache.
-  \item \textbf{Single Reciprocal (\texttt{1.0f / w}):} Replaces two divisions (\texttt{nx / w} and \texttt{ny / w}) per pixel with one reciprocal \texttt{float inv\_w = 1.0f / w} followed by two fast multiplications.
-  \item \textbf{Hoisted Bilinear Weights:} Computes the four bilinear interpolation weights (\texttt{w00}, \texttt{w01}, \texttt{w10}, \texttt{w11}) once outside the 3-channel RGB loop instead of recomputing them for R, G, and B separately.
-\end{itemize}
+In \texttt{src/v2/warp\_blend.cu}, V2 keeps the clean one-thread-per-output-pixel mapping and stores the 9 \texttt{float} entries of $H^{-1}$ in hardware constant memory (\texttt{\_\_constant\_\_ float c\_H\_inv[9]}) via \texttt{cudaMemcpyToSymbol}, broadcasting the inverse homography matrix across every warp from the constant cache.
 
 \section{Summary of Implementation Changes (V1 \texorpdfstring{$\to$}{->} V2)}
 
@@ -1150,7 +1145,7 @@ Table~\ref{tab:v2_changes} summarizes the exact kernel modifications introduced 
     \midrule
     Stage 1 Preprocess & \texttt{preprocessing.cu} & Fused RGB $\to$ Gray + $5 \times 5$ blur into \texttt{preprocessKernel}; $22 \times 22$ shared halo tile; \texttt{\_\_constant\_\_ c\_blur\_kernel[49]}; removed \texttt{d\_gray\_tmp}. \\
     Stage 2 FAST-9 & \texttt{fast\_9.cu} & $22 \times 22$ shared-memory halo tile in \texttt{fastCornerKernel} (radius-3 circle reads from on-chip shared memory). \\
-    Stage 6 Warp/Blend & \texttt{warp\_blend.cu} & \texttt{\_\_constant\_\_ float c\_H\_inv[9]}; single reciprocal \texttt{1.0f / w}; hoisted bilinear weights outside the RGB loop (1 thread/pixel). \\
+    Stage 6 Warp/Blend & \texttt{warp\_blend.cu} & Stores $H^{-1}$ in \texttt{\_\_constant\_\_ float c\_H\_inv[9]} via \texttt{cudaMemcpyToSymbol} (1 thread/pixel). \\
     Pipeline & \texttt{v2\_optimized.cu} & Keeps V1 pageable host memory and Stages 3--5; removes \texttt{d\_gray\_tmp\_*} and \texttt{d\_blur\_kernel} allocations. \\
     \bottomrule
   \end{tabularx}
@@ -1478,7 +1473,7 @@ Following a strict algorithm-first, measure-optimize-verify workflow:
 \begin{itemize}[leftmargin=1.8em, itemsep=1pt, topsep=2pt]
   \item \textbf{V0 (Sequential CPU Baseline):} Single-threaded C++17 reference taking \textbf{1714.270 ms} at 4K, where pixel-level Stages 1, 2, and 6 consume \textbf{95.67\%} of runtime.
   \item \textbf{V1 (Basic CUDA GPU):} Ported all six stages to CUDA---including GPU-side \texttt{cuRAND} RANSAC---reaching \textbf{49.177 ms} at 4K (\textbf{34.86$\times$} over V0; \textbf{25.07$\times$--40.61$\times$} across all datasets) with verified accuracy.
-  \item \textbf{V2 (Kernel Optimizations):} Fused Stage~1 with shared-memory halo tiling and constant weights (\textbf{1.96$\times$} faster), added shared-memory halo tiling to Stage~2 (\textbf{1.32$\times$}), and added constant-cached $H^{-1}$, single reciprocal, and hoisted bilinear weights to Stage~6 (\textbf{2.86$\times$}), cutting total 4K GPU kernel time \textbf{1.85$\times$} in \texttt{nsys} (\textbf{105.5 $\to$ 57.1 ms}) and bringing 4K total to \textbf{35.596 ms} (\textbf{48.16$\times$} over V0).
+  \item \textbf{V2 (Kernel Optimizations):} Fused Stage~1 with shared-memory halo tiling and constant weights (\textbf{1.96$\times$} faster), added shared-memory halo tiling to Stage~2 (\textbf{1.32$\times$}), and cached $H^{-1}$ in constant memory in Stage~6 (\textbf{2.86$\times$}), cutting total 4K GPU kernel time \textbf{1.85$\times$} in \texttt{nsys} (\textbf{105.5 $\to$ 57.1 ms}) and bringing 4K total to \textbf{35.596 ms} (\textbf{48.16$\times$} over V0).
   \item \textbf{V3 (Direct Pinned Host Memory):} Allocated images and transfer buffers directly via \texttt{cudaMallocHost} on top of V2's kernels, cutting 4K PCIe copy time \textbf{2.77$\times$} in \texttt{nsys} (\textbf{207.3 $\to$ 74.8 ms}, \textbf{9.55 GB/s}) and bringing 4K total down to \textbf{24.269 ms} (\textbf{20.860 ms} min, \textbf{70.64$\times$} over V0; \textbf{30.55$\times$--70.64$\times$} across all datasets).
 \end{itemize}
 
@@ -1496,7 +1491,7 @@ Table~\ref{tab:roadmap} summarizes our completed optimizations through V3 and ou
     \toprule
     \textbf{Version} & \textbf{Target Bottleneck} & \textbf{Optimization Strategy \& Status} \\
     \midrule
-    \textbf{V2} \newline \emph{(Done)} & GPU Kernels \newline (Stages 1, 2, 6: 90\% of V1 kernels) & Fused Stage~1 with \textbf{shared-memory halo tiling} and constant weights (\textbf{1.96$\times$}); added shared-memory halo tiling to FAST-9 (\textbf{1.32$\times$}); added constant $H^{-1}$, single reciprocal, and hoisted bilinear weights to Stage~6 (\textbf{2.86$\times$}). Cut 4K kernel time \textbf{1.85$\times$} in \texttt{nsys}. \\
+    \textbf{V2} \newline \emph{(Done)} & GPU Kernels \newline (Stages 1, 2, 6: 90\% of V1 kernels) & Fused Stage~1 with \textbf{shared-memory halo tiling} and constant weights (\textbf{1.96$\times$}); added shared-memory halo tiling to FAST-9 (\textbf{1.32$\times$}); cached $H^{-1}$ in constant memory in Stage~6 (\textbf{2.86$\times$}). Cut 4K kernel time \textbf{1.85$\times$} in \texttt{nsys}. \\
     \midrule
     \textbf{V3} \newline \emph{(Done)} & Pageable Transfers \newline (V2: 72.5\% @ 4K) & Allocated input/output images and host buffers directly in \textbf{pinned memory} (\texttt{cudaMallocHost}). Cut 4K \texttt{nsys} transfers \textbf{2.77$\times$} (207.3 $\to$ 74.8 ms) and total time to \textbf{24.269 ms} (\textbf{70.64$\times$} vs V0). \\
     \midrule
