@@ -142,7 +142,7 @@ struct Match {
 
 // NOTE: Homography matrix (use for moving points from one image to another)
 struct Homography {
-    double data[9]{1, 0, 0, 0, 1, 0, 0, 0, 1};
+    float data[9]{1, 0, 0, 0, 1, 0, 0, 0, 1};
 };
 
 // NOTE: Configuration parameters for the entire pipeline

@@ -55,10 +55,9 @@ __device__ void bilinear(const uint8_t* img, int width, int height, float x, flo
     }
 }
 
-__global__ void warpBlendKernel(const uint8_t* left, int left_w, int left_h,
-                                const uint8_t* right, int right_w, int right_h,
-                                uint8_t* panorama, int out_w, int out_h, int offset_x,
-                                int offset_y) {
+__global__ void warpBlendKernel(const uint8_t* left, int left_w, int left_h, const uint8_t* right,
+                                int right_w, int right_h, uint8_t* panorama, int out_w, int out_h,
+                                int offset_x, int offset_y) {
     int out_y = blockIdx.x * blockDim.x + threadIdx.x;
     int out_x = blockIdx.y * blockDim.y + threadIdx.y;
     if (out_x >= out_h || out_y >= out_w) {
@@ -120,11 +119,7 @@ void warpAndBlend(const uint8_t* d_left, int left_w, int left_h, const uint8_t* 
         return;
     }
 
-    float h_inv_f[9];
-    for (int i = 0; i < 9; ++i) {
-        h_inv_f[i] = static_cast<float>(H_inv.data[i]);
-    }
-    CHECK_CUDA(cudaMemcpyToSymbol(c_H_inv, h_inv_f, 9 * sizeof(float)));
+    CHECK_CUDA(cudaMemcpyToSymbol(c_H_inv, H_inv.data, 9 * sizeof(float)));
 
     dim3 block(16, 16);
     dim3 grid((out_w + block.x - 1) / block.x, (out_h + block.y - 1) / block.y);

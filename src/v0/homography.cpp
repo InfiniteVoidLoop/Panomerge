@@ -96,7 +96,7 @@ int countInliers(const Homography& H, const vector<Keypoint>& kp_left,
 }
 
 bool invertHomography(const Homography& H, Homography& H_inv) {
-    const double* m = H.data;
+    const float* m = H.data;
 
     double c00 =  (m[4] * m[8] - m[5] * m[7]);
     double c01 = -(m[3] * m[8] - m[5] * m[6]);

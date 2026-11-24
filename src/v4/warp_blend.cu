@@ -113,11 +113,7 @@ __global__ void warpBlendKernel(const uint8_t* left, int left_w, int left_h, con
 }
 
 void uploadInverseHomography(const Homography& H_inv) {
-    float h_inv_f[9];
-    for (int i = 0; i < 9; ++i) {
-        h_inv_f[i] = static_cast<float>(H_inv.data[i]);
-    }
-    CHECK_CUDA(cudaMemcpyToSymbol(c_H_inv, h_inv_f, 9 * sizeof(float)));
+    CHECK_CUDA(cudaMemcpyToSymbol(c_H_inv, H_inv.data, 9 * sizeof(float)));
 }
 
 void warpAndBlendRange(const uint8_t* d_left, int left_w, int left_h, const uint8_t* d_right,

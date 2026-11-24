@@ -196,7 +196,7 @@ void estimateHomography(const Keypoint* d_kp_left, const Keypoint* d_kp_right,
 }
 
 bool invertHomography(const Homography& H, Homography& H_inv) {
-    const double* m = H.data;
+    const float* m = H.data;
 
     double c00 =  (m[4] * m[8] - m[5] * m[7]);
     double c01 = -(m[3] * m[8] - m[5] * m[6]);
