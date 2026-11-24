@@ -1252,6 +1252,17 @@ Table~\ref{tab:v2_nsys} compares 6-run \texttt{nsys} GPU telemetry between V1 an
   \end{tabular}
 \end{table}
 
+Figure~\ref{fig:nsys_v2_timeline} shows a zoomed-in 4K iteration of V2 in \texttt{nsys-ui}. Compared to V1, Stage~1 now runs as a single fused \texttt{v2::preprocessKernel} per image and \texttt{v2::warpBlendKernel} shrinks to $\sim$2 ms, leaving the long pageable \texttt{HtoD} (green) and \texttt{DtoH} (red) transfers dominating \textbf{75.4\%} of GPU hardware activity.
+
+\begin{figure}[H]
+  \centering
+  \setlength{\fboxsep}{0pt}
+  \setlength{\fboxrule}{0.5pt}
+  \fcolorbox{gray!50}{white}{\includegraphics[width=0.99\textwidth]{img/nsys_v2_4k.png}}
+  \caption{Nsight Systems (\texttt{nsys-ui}) GPU hardware timeline zoomed into one 4K iteration of V2. Fused \texttt{v2::preprocessKernel} and optimized \texttt{v2::warpBlendKernel} shrink total kernel share to 24.6\%, exposing pageable \texttt{HtoD}/\texttt{DtoH} transfers (75.4\%) as the clear bottleneck for V3.}
+  \label{fig:nsys_v2_timeline}
+\end{figure}
+
 \begin{keybox}{Key Takeaway from V2: Pageable PCIe Transfers Now Dominate}
 With all six GPU compute stages shrunk to just \textbf{9.51 ms/run} in \texttt{nsys} (\textbf{9.78 ms} timed), pageable Host--Device memory copies now consume \textbf{72.5\% of end-to-end 4K time} and \textbf{78.4\% of GPU hardware activity}. Attacking PCIe transfer overhead with \textbf{Direct Pinned Host Memory} is the clear next step in \textbf{Version 3} (Chapter~\ref{ch:v3}).
 \end{keybox}
