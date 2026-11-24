@@ -2,10 +2,7 @@
 // File:        v4_optimized.cu
 // Author:      Dang Vo Hong Phuc (InfiniteVoidLoop)
 // Created:     2026-11-23
-// Description: Version 4 GPU pipeline orchestrator — builds on V2 pinned host
-//              memory and V3 tuned kernels by adding CUDA Streams to overlap:
-//              (1) Left/Right H2D transfers + Stage 1 + Stage 2 FAST-9/NMS,
-//              (2) Stage 6 horizontal panorama strips + async D2H transfers.
+// Description: V4 GPU pipeline (V2 kernels + V3 pinned memory + CUDA streams).
 // ============================================================================
 
 #include <cuda_runtime.h>
@@ -137,6 +134,9 @@ Image run_v4_optimized(const Image& left, const Image& right, const ConfigParams
         CHECK_CUDA(cudaEventCreate(&ev_s6_warp_end[i]));
     }
 
+    // Pre-allocate pinned output panorama buffer before Phase 1 starts
+    Image panorama(left.width * 3, left.height, 3, true);
+
     // =========================================================================
     // PHASE 1: Dual-Stream Left & Right (H2D + Stage 1 + Stage 2 FAST-9 & NMS)
     // =========================================================================
@@ -240,7 +240,6 @@ Image run_v4_optimized(const Image& left, const Image& right, const ConfigParams
     // PHASE 3: 4-Stream Chunked Stage 6 Warping + Async D2H Panorama Overlap
     // =========================================================================
     Homography H_inv;
-    Image panorama;
     double phase3_wall_ms = 0.0;
     if (!v1::invertHomography(out_H, H_inv)) {
         timing.warping_ms = 0.0;
@@ -253,7 +252,7 @@ Image run_v4_optimized(const Image& left, const Image& right, const ConfigParams
         size_t out_bytes = (size_t)out_w * out_h * 3 * sizeof(uint8_t);
         uint8_t* d_panorama = nullptr;
         CHECK_CUDA(cudaMalloc(&d_panorama, out_bytes));
-        panorama = Image(out_w, out_h, 3, true);  // Pinned output buffer
+        panorama.resize(out_w, out_h, 3, true);
 
         CHECK_CUDA(cudaEventRecord(ev_p3_start, 0));
         v4::uploadInverseHomography(H_inv);

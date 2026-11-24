@@ -2,8 +2,7 @@
 // File:        preprocessing.cu
 // Author:      Dang Vo Hong Phuc (InfiniteVoidLoop)
 // Created:     2026-11-23
-// Description: V4 CUDA implementation of Stage 1 fused RGB->Grayscale +
-//              2D Box Blur with constant weights and CUDA stream support.
+// Description: V4 Stage 1 stream-enabled fused preprocessing.
 // ============================================================================
 
 #include <cuda_runtime.h>

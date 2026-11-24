@@ -2,9 +2,7 @@
 // File:        fast_9.cu
 // Author:      Dang Vo Hong Phuc (InfiniteVoidLoop)
 // Created:     2026-11-23
-// Description: V4 CUDA implementation of Stage 2 FAST-9 Keypoint Detection
-//              with stream-enabled async candidate detection so left and right
-//              images run concurrently on separate CUDA streams.
+// Description: V4 Stage 2 stream-enabled FAST-9 keypoint detection.
 // ============================================================================
 
 #include <cuda_runtime.h>
