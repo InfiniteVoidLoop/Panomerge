@@ -36,7 +36,16 @@ inline void printGpuInfo() {
     }
     cudaDeviceProp prop;
     CHECK_CUDA(cudaGetDeviceProperties(&prop, 0));
-    printf("GPU Device: %s (Compute Capability %d.%d)\n", prop.name, prop.major, prop.minor);
+    printf("GPU Device           : %s (Compute Capability %d.%d)\n", prop.name, prop.major,
+           prop.minor);
+    printf("SM Count             : %d SMs | Warp Size: %d | Max Threads/Block: %d\n",
+           prop.multiProcessorCount, prop.warpSize, prop.maxThreadsPerBlock);
+    printf("Memory               : %.2f GB Global | %zu KB Shared/Block | %zu KB Constant\n",
+           prop.totalGlobalMem / (1024.0 * 1024.0 * 1024.0), prop.sharedMemPerBlock / 1024,
+           prop.totalConstMem / 1024);
+    printf("Async Engine Count   : %d copy engine(s) | Device Overlap: %s | Concurrent Kernels: %s\n",
+           prop.asyncEngineCount, (prop.asyncEngineCount > 0) ? "Yes" : "No",
+           prop.concurrentKernels ? "Yes" : "No");
 }
 
 // NOTE: High-resolution CPU timer for V0 sequential baseline (Section 4.2)
