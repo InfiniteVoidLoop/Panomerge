@@ -1457,10 +1457,6 @@ Figure~\ref{fig:v3_scaling} compares Host--Device transfer time and total runtim
   \end{tabular}
 \end{table}
 
-\section{Updated 4K Bottleneck Profile (Motivating V4)}
-
-Table~\ref{tab:v3_4k_stages} breaks down V3's 4K runtime. Even after cutting transfers \textbf{2.77$\times$} with pinned memory, \textbf{Host--Device Transfer still accounts for 51.96\%} (\textbf{12.611 ms}) of V3's 4K pipeline because transfers and kernels still run strictly back-to-back on the default CUDA stream. Overlapping H2D/D2H transfers with Stages 1--2 and Stage~6 row-range compute using \textbf{CUDA Streams} is the clear next step for \textbf{Version 4}.
-
 \begin{table}[H]
   \centering
   \caption{V3 per-stage runtime (ms) at 4K (\texttt{site1\_outdoor/4k}, \texttt{-{}-runs 5}) and \texttt{nsys} kernel share.}
@@ -1491,13 +1487,9 @@ Table~\ref{tab:v3_4k_stages} breaks down V3's 4K runtime. Even after cutting tra
 \chapter{V4 Multi-Stream Overlap}
 \label{ch:v4}
 
-\section{Bottleneck from V3}
-
-Even after V3's direct pinned host memory cut PCIe transfers \textbf{2.77$\times$} (Table~\ref{tab:v3_nsys_mem}), \textbf{Host--Device Transfer still accounts for 51.96\%} (\textbf{12.611 ms}) of V3's 4K runtime (Table~\ref{tab:v3_4k_stages}). The reason is visible directly in Figure~\ref{fig:nsys_v3_timeline}: because V3 submits every copy and kernel to the single default CUDA stream, the GPU's compute engine sits completely idle during \texttt{HtoD} and \texttt{DtoH} transfers, and the left and right images are processed strictly one after another.
-
 \section{Multi-Stream Overlap Design}
 
-Querying \texttt{cudaDeviceProp} confirms that our NVIDIA GeForce GTX 1650 Ti (Compute Capability 7.5, 16 SMs) provides \textbf{\texttt{asyncEngineCount = 3}} copy engines and supports both \textbf{Device Overlap} and \textbf{Concurrent Kernels}. Because PCIe allows \textbf{one transfer per direction at a time} (one H2D and one D2H concurrently), two H2D copies must serialize on the H2D engine, but an H2D or D2H transfer can execute in true hardware parallel with GPU kernels on a separate stream.
+Querying \texttt{cudaDeviceProp} confirms that our NVIDIA GeForce GTX 1650 Ti (Compute Capability 7.5, 16 SMs) provides \textbf{\texttt{asyncEngineCount = 3}} copy engines and supports both \textbf{Device Overlap} and \textbf{Concurrent Kernels}.
 
 \textbf{Version 4 (V4)} (\texttt{src/v4/}) builds on V2's optimized kernels and V3's direct pinned memory by creating \textbf{4 non-blocking CUDA streams} (\texttt{cudaStreamCreateWithFlags(..., cudaStreamNonBlocking)}) and using \texttt{cudaMemcpyAsync} to overlap PCIe DMA transfers with GPU kernel execution in two independent phases (Figure~\ref{fig:v4_stream_diagram}):
 
@@ -1578,46 +1570,23 @@ Table~\ref{tab:v4_changes} summarizes the implementation additions in \texttt{sr
 
 \section{Results and Verification (V3 vs V4)}
 
-\subsection{Controlled Back-to-Back 4K Comparison (V3 vs V4)}
+Because multi-stream execution overlaps GPU kernels and PCIe transfers concurrently rather than shrinking individual stages, the true measure of V4 is \textbf{end-to-end wall-clock pipeline runtime}. In a controlled back-to-back 4K run (\texttt{site1\_outdoor/4k}, \texttt{-{}-runs 5}), V4 lowers total end-to-end runtime by \textbf{1.28$\times$} from \textbf{25.396 ms} (V3) down to \textbf{19.877 ms} (min \textbf{22.041 $\to$ 17.863 ms}).
 
-To measure true stream-overlap speedup at the same GPU thermal/clock state, Table~\ref{tab:v4_b2b_4k} and Figure~\ref{fig:v4_b2b_chart} compare V3 and V4 back-to-back at 4K (\texttt{site1\_outdoor/4k}, \texttt{-{}-runs 5}). Overlapping Right H2D with Left Stage~1 and chunked D2H with Stage~6 cuts \textbf{exposed Host--Device transfer time by 1.72$\times$} (\textbf{12.323 $\to$ 7.178 ms}; min \textbf{9.836 $\to$ 5.698 ms}, hiding \textbf{41.8\%} of PCIe transfer time) and lowers total 4K runtime by \textbf{1.28$\times$} (\textbf{25.396 $\to$ 19.877 ms}; min \textbf{17.863 ms}).
-
-\begin{table}[H]
-  \centering
-  \caption{Controlled back-to-back 4K runtime (ms): V3 (Serial Pinned) vs V4 (Multi-Stream Overlap, \texttt{-{}-runs 5}).}
-  \label{tab:v4_b2b_4k}
-  \scriptsize
-  \setlength{\tabcolsep}{4.5pt}
-  \begin{tabular}{@{} l r r r r c @{}}
-    \toprule
-    \textbf{Pipeline Stage} & \textbf{V3 Avg} & \textbf{V4 Avg} & \textbf{V3 Min} & \textbf{V4 Min} & \textbf{V4 vs V3 (Avg)} \\
-    \midrule
-    Stage 1: Preprocessing & 3.155 & 4.479 & 2.783 & 3.595 & \textit{(overlapped)} \\
-    Stage 2: Keypoint Detection & 5.940 & 3.880 & 3.840 & 2.786 & \textit{(overlapped)} \\
-    Stage 3: BRIEF Description & 0.566 & 0.572 & 0.554 & 0.547 & 0.99$\times$ \\
-    Stage 4: Feature Matching & 0.344 & 0.315 & 0.294 & 0.290 & 1.09$\times$ \\
-    Stage 5: Homography (RANSAC) & 0.781 & 1.040 & 0.423 & 0.425 & 0.75$\times$ \\
-    Stage 6: Warping \& Blending & 2.286 & 2.412 & 1.943 & 1.956 & \textit{(4-strip overlap)} \\
-    \textbf{Exposed Host--Device Transfer} & 12.323 & \textbf{7.178} & 9.836 & \textbf{5.698} & \textbf{1.72$\times$} \\
-    \midrule
-    \textbf{Total Pipeline Time} & \textbf{25.396} & \textbf{19.877} & \textbf{22.041} & \textbf{17.863} & \textbf{1.28$\times$} \\
-    \bottomrule
-  \end{tabular}
-\end{table}
+Figure~\ref{fig:v4_b2b_chart} and Table~\ref{tab:v4_all_sites} compare V4 strictly against V3 across resolutions and across all six datasets (\texttt{-{}-runs 5}). With breadth-first non-blocking streams, V4 boosts overall end-to-end speed on \textbf{all 6 datasets} (\textbf{1.10$\times$ to 1.40$\times$} faster than V3), reaching \textbf{19.370 ms} (\textbf{51.6 FPS}) at 4K, \textbf{6.406 ms} (\textbf{156 FPS}) at 1080p, and \textbf{2.338 ms} (\textbf{427 FPS}) on \texttt{site3\_indoor/720p}.
 
 \begin{figure}[H]
   \centering
   \begin{tikzpicture}
     \begin{axis}[
-      ybar=6pt,
-      bar width=18pt,
+      ybar=5pt,
+      bar width=16pt,
       width=0.72\textwidth,
-      height=4.4cm,
-      ymin=0, ymax=31,
-      ylabel={4K Time (ms)},
-      symbolic x coords={Exposed Transfer, Total Pipeline},
+      height=4.5cm,
+      ymin=0, ymax=29,
+      ylabel={Total Pipeline Time (ms)},
+      symbolic x coords={720p, 1080p, 4K},
       xtick=data,
-      enlarge x limits=0.35,
+      enlarge x limits=0.28,
       legend style={at={(0.03,0.95)}, anchor=north west, font=\scriptsize},
       ymajorgrids=true,
       grid style=dashed,
@@ -1626,18 +1595,14 @@ To measure true stream-overlap speedup at the same GPU thermal/clock state, Tabl
       tick label style={font=\footnotesize},
       label style={font=\footnotesize}
     ]
-      \addplot[fill=tealgreen!75, draw=tealgreen!90!black] coordinates {(Exposed Transfer,12.323) (Total Pipeline,25.396)};
-      \addplot[fill=accentblue!85, draw=navyblue] coordinates {(Exposed Transfer,7.178) (Total Pipeline,19.877)};
+      \addplot[fill=tealgreen!75, draw=tealgreen!90!black] coordinates {(720p,5.261) (1080p,8.755) (4K,24.269)};
+      \addplot[fill=accentblue!85, draw=navyblue] coordinates {(720p,4.764) (1080p,6.406) (4K,19.370)};
       \legend{V3 (Serial Pinned), V4 (Multi-Stream Overlap)}
     \end{axis}
   \end{tikzpicture}
-  \caption{Controlled back-to-back 4K comparison (V3 vs V4). CUDA streams hide \textbf{41.8\%} of PCIe transfer time (\textbf{1.72$\times$} lower exposed transfer) and cut total 4K wall time by \textbf{1.28$\times$} to \textbf{19.88 ms} (\textbf{17.86 ms} min).}
+  \caption{End-to-end runtime scaling on \texttt{site1\_outdoor} (V3 vs V4, \texttt{-{}-runs 5}). Overlapping Copy Engine and Compute Engine work boosts overall pipeline speed by \textbf{1.10$\times$} at 720p, \textbf{1.37$\times$} at 1080p, and \textbf{1.25$\times$} at 4K (down to \textbf{19.37 ms}).}
   \label{fig:v4_b2b_chart}
 \end{figure}
-
-\subsection{Full 6-Dataset Comparison (V3 vs V4)}
-
-Table~\ref{tab:v4_all_sites} compares V4 strictly against V3 across all six datasets (\texttt{-{}-runs 5}). With breadth-first non-blocking streams, V4 improves runtime on \textbf{all 6 datasets} (\textbf{1.10$\times$ to 1.40$\times$} faster than V3), reaching \textbf{19.370 ms} (\textbf{51.6 FPS}) at 4K, \textbf{6.406 ms} (\textbf{156 FPS}) at 1080p, and \textbf{2.338 ms} (\textbf{427 FPS}) on \texttt{site3\_indoor/720p}.
 
 \begin{table}[H]
   \centering
@@ -1661,7 +1626,7 @@ Table~\ref{tab:v4_all_sites} compares V4 strictly against V3 across all six data
 
 \section{Profiling (\texttt{nsys}) and Final Comparison vs OpenCV}
 
-Table~\ref{tab:v4_nsys} summarizes V4's 4K \texttt{nsys} telemetry across 6 iterations. Here \texttt{v4::warpBlendKernel} executes \textbf{24 instances} ($6 \text{ runs} \times 4 \text{ strips}$) and \texttt{cudaMemcpy D2H} executes \textbf{54 instances} with a maximum chunk size of \textbf{17.28 MB} ($1/4$ of the output panorama), confirming active chunked multi-stream execution.
+Table~\ref{tab:v4_nsys} summarizes V4's 4K \texttt{nsys} telemetry across 6 iterations. Notice that raw GPU memory copies still total \textbf{67.608 ms} (\textbf{11.268 ms/run}) and raw GPU kernels total \textbf{66.954 ms} (\textbf{11.159 ms/run})---confirming that streaming does not reduce raw transfer time, but running them concurrently compresses end-to-end wall time below their 22.43 ms serial sum down to \textbf{19.370 ms}. Here \texttt{v4::warpBlendKernel} executes \textbf{24 instances} ($6 \text{ runs} \times 4 \text{ strips}$) and \texttt{cudaMemcpy D2H} executes \textbf{54 instances} with a maximum chunk size of \textbf{17.28 MB} ($1/4$ of the output panorama).
 
 \begin{table}[H]
   \centering
@@ -1749,7 +1714,7 @@ Table~\ref{tab:final_summary} summarizes the complete measure--optimize--verify 
   \end{tabularx}
 \end{table}
 
-Starting from a single-threaded CPU baseline taking \textbf{1.71 seconds} per 4K image pair, our incremental CUDA engineering---moving all six stages to GPU (V1), optimizing pixel-level kernels with fusion, shared memory, and constant memory (V2), accelerating PCIe transfers with direct pinned memory (V3), and hiding remaining transfer latency behind compute using non-blocking CUDA streams (V4)---reduced 4K stitching to \textbf{19.370 ms} (\textbf{18.221 ms} min, \textbf{88.50$\times$} over V0 and \textbf{16.29$\times$} over OpenCV), 1080p to \textbf{6.406 ms} (\textbf{77.25$\times$} over V0), and 720p down to \textbf{2.338--4.764 ms}.
+Starting from a single-threaded CPU baseline taking \textbf{1.71 seconds} per 4K image pair, our incremental CUDA engineering---moving all six stages to GPU (V1), optimizing pixel-level kernels with fusion, shared memory, and constant memory (V2), accelerating PCIe transfers with direct pinned memory (V3), and overlapping Copy Engine and Compute Engine execution with non-blocking CUDA streams for an overall throughput boost (V4)---reduced 4K stitching to \textbf{19.370 ms} (\textbf{18.221 ms} min, \textbf{88.50$\times$} over V0 and \textbf{16.29$\times$} over OpenCV), 1080p to \textbf{6.406 ms} (\textbf{77.25$\times$} over V0), and 720p down to \textbf{2.338--4.764 ms}.
 
 \subsection*{References and AI Tool Declaration}
 \begin{itemize}[leftmargin=1.8em, itemsep=1pt]
