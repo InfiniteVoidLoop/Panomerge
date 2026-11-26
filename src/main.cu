@@ -262,15 +262,6 @@ int main(int argc, char** argv) {
     printf("%-35s | %17d | %17d\n", "RANSAC Inliers", avg_time.num_inliers, cv_stats.num_inliers);
     printf("%-35s | %16.2f%% | %16.2f%%\n", "Inlier Ratio", inlier_ratio_v0, inlier_ratio_cv);
     printf("%-35s | %14.3f ms | %14.3f ms\n", "Pipeline Total Time", total_avg, cv_stats.time_ms);
-    printf("---------------------------------------------------------------------------\n");
-
-    printf("4-Corner Transfer Error (%s vs OpenCV):\n", custom_label);
-    const char* corner_names[4] = {"Top-Left    ", "Top-Right   ", "Bottom-Left ", "Bottom-Right"};
-    for (int c = 0; c < 4; ++c) {
-        printf("  Corner %s : Diff = %8.3f px\n", corner_names[c], cv_stats.corner_errors[c]);
-    }
-    printf("---------------------------------------------------------------------------\n");
-    printf("Average Corner Transfer Deviation: %8.3f pixels\n", cv_stats.avg_corner_error);
     printf("===========================================================================\n");
 
     // Save both output panoramas
