@@ -289,7 +289,7 @@ Next, convolve a $5 \times 5$ \textbf{Box Blur} kernel (all weights equal to $1/
 \end{itemize}
 
 \subsection{Stage 3: 256-Bit Rotated BRIEF Descriptor}
-\textbf{BRIEF} describes each corner using a compact binary fingerprint instead of heavy floating-point histograms. Using 256 fixed random pairs of offset locations $(p_i, q_i)$ inside the $31 \times 31$ patch (fixed seed 42), each offset is rotated by the corner's angle $\theta$:
+\textbf{BRIEF} describes each corner using a compact binary fingerprint. Using 256 fixed random pairs of offset locations $(p_i, q_i)$ inside the $31 \times 31$ patch (fixed seed 42), each offset is rotated by the corner's angle $\theta$:
 \[
   r_x = \Delta x \cos\theta - \Delta y \sin\theta, \qquad r_y = \Delta x \sin\theta + \Delta y \cos\theta.
 \]
@@ -300,7 +300,7 @@ To match a left keypoint $A$ against every right keypoint $B$, we count how many
 \[
   d(A, B) = \sum_{k=0}^{7} \operatorname{popcount}(A_k \oplus B_k).
 \]
-We keep the closest distance $d_1$ and second-closest distance $d_2$, and accept the match only if it passes \textbf{Lowe's Ratio Test}: $d_1 < 0.75\,d_2$. This filters out confusing points on repetitive textures (such as identical balconies or bricks) where two candidates look nearly equally similar.
+We keep the closest distance $d_1$ and second-closest distance $d_2$, and accept the match only if it passes \textbf{Lowe's Ratio Test}: $d_1 < 0.75\,d_2$.
 
 \subsection{Stage 5: RANSAC and 4-Point DLT Homography}
 Even after the ratio test, a few wrong matches (\emph{outliers}) remain. Using all matches directly would twist the panorama. A $3 \times 3$ homography matrix $H$ (normalized with $h_8 = 1$) maps a right-image point $(x_R, y_R)$ onto its left-image position $(\hat{x}_L, \hat{y}_L)$ by perspective projection:
@@ -324,12 +324,12 @@ Even after the ratio test, a few wrong matches (\emph{outliers}) remain. Using a
     (\hat{x}_L - x_L)^2 + (\hat{y}_L - y_L)^2 < \tau^2.
   \]
 \end{enumerate}
-The trial with the \textbf{most inliers} wins, cleanly ignoring false matches. With inlier ratio $p$ and 4 points per sample, the success probability is $1 - (1 - p^4)^N$; even when half the matches are wrong ($p = 0.50$), $N = 2000$ trials gives a $>99.99\%$ chance of sampling 4 true matches.
+The trial with the \textbf{most inliers} wins, cleanly ignoring false matches.
 
 \subsection{Stage 6: Inverse Warping, Bilinear Sampling, and Feather Blending}
 \begin{itemize}[leftmargin=1.8em]
   \item \textbf{Inverse Warping:} Mapping right-image pixels forward onto the canvas can leave empty black holes. Instead, we visit every output pixel $(x_{\text{out}}, y_{\text{out}})$ and project it backward onto the right photo via $H^{-1}$ so every canvas pixel receives a valid color.
-  \item \textbf{Bilinear Sampling:} Because the back-projected position $(r_x, r_y)$ rarely lands on exact integer coordinates, we take a smooth weighted average of its 4 nearest pixels using fractional offsets $(w_x, w_y)$, avoiding jagged edges.
+  \item \textbf{Bilinear Sampling:} Because the back-projected position $(r_x, r_y)$ rarely lands on exact integer coordinates, we take a smooth weighted average of its 4 nearest pixels using fractional offsets $(w_x, w_y)$.
   \item \textbf{Linear Feather Blending (Figure~\ref{fig:methods_visual}b):} Pixels covered by only one photo copy that photo directly. Inside the overlap region, we measure the horizontal distance to the inner edge of the left photo ($d_L = W_L - 1 - l_y$) and to the left edge of the right photo ($d_R = r_y$), and fade smoothly across the seam:
   \[
     \alpha = \frac{d_L}{d_L + d_R + \epsilon}, \qquad C_{\text{out}} = \alpha\,C_{\text{left}} + (1 - \alpha)\,C_{\text{right}}.
@@ -402,7 +402,7 @@ The trial with the \textbf{most inliers} wins, cleanly ignoring false matches. W
 
 \section{Test Environment and Dataset}
 
-All V0, V1, and V2 experiments in this report were measured on the same machine in the same session, following the course benchmark rules: \textbf{1 warm-up run} (excluded from timing) followed by \textbf{5 timed runs} (\texttt{-{}-runs 5}). CPU stages are timed with \texttt{high\_resolution\_clock} from \texttt{<chrono>}, while GPU stages and memory transfers use CUDA events (\texttt{cudaEventRecord} and \texttt{cudaEventElapsedTime}). Disk image reading and saving are excluded from pipeline timing.
+All V0, V1, and V2 experiments in this report were measured on the same machine in the same session, following the course benchmark rules: \textbf{1 warm-up run} (excluded from timing) followed by \textbf{5 timed runs} (\texttt{-{}-runs 5}). Disk image reading and saving are excluded from pipeline timing.
 
 \begin{table}[H]
   \centering
@@ -422,7 +422,7 @@ All V0, V1, and V2 experiments in this report were measured on the same machine 
   \end{tabularx}
 \end{table}
 
-We evaluate the pipeline on four self-captured scenes (three standard scenes plus one challenging scene), including three resolutions on Site 1 to test how runtime scales with image size (Table~\ref{tab:dataset}).
+The pipeline is evaluated on four self-captured scenes (three standard scenes plus one challenging scene), including three resolutions on Site 1 to test how runtime scales with image size (Table~\ref{tab:dataset}).
 
 \begin{table}[H]
   \centering
