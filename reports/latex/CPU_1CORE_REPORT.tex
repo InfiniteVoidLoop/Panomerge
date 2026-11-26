@@ -183,10 +183,10 @@ Panorama image stitching combines two overlapping left and right photos of the s
 This report covers all five versions of our project:
 \begin{enumerate}[leftmargin=1.8em]
   \item \textbf{Version 0 (V0 --- Sequential CPU Baseline):} A clean, single-threaded implementation that establishes our correctness reference and reveals which stages take the most time as image size grows to 4K.
-  \item \textbf{Version 1 (V1 --- Basic CUDA GPU):} A straightforward GPU version that moves all six stages onto CUDA kernels using global memory, verifies visual and geometric accuracy against V0 and OpenCV, and uses profiling to identify the biggest GPU bottlenecks.
-  \item \textbf{Version 2 (V2 --- Kernel Optimizations):} Optimizes the dominant pixel-level compute kernels (Stages 1, 2, and 6) using kernel fusion, shared-memory halo tiling, and constant memory while keeping pageable host memory unchanged to isolate pure kernel speedups.
-  \item \textbf{Version 3 (V3 --- Direct Pinned Host Memory):} Built on top of V2's optimized kernels, allocates input images, the output panorama, and host transfer buffers directly in CUDA page-locked (pinned) memory via \texttt{cudaMallocHost} to accelerate PCIe DMA transfers.
-  \item \textbf{Version 4 (V4 --- Multi-Stream Overlap):} Uses CUDA streams and \texttt{cudaMemcpyAsync} on top of V3's pinned memory to overlap Left/Right H2D transfers with Stages 1--2 and overlap 4-strip Stage~6 warping with async D2H panorama copies.
+  \item \textbf{Version 1 (V1 --- Basic CUDA GPU):} A straightforward GPU version that moves all six stages onto CUDA kernels using global memory, uses profiling to identify the biggest GPU bottlenecks.
+  \item \textbf{Version 2 (V2 --- Kernel Optimizations):} Optimizes the kernels (Stages 1, 2, and 6) using kernel fusion, shared-memory halo tiling, and constant memory.
+  \item \textbf{Version 3 (V3 --- Memory Optimizations):} Allocates input images, the output panorama, and host transfer buffers directly in CUDA page-locked (pinned) memory via \texttt{cudaMallocHost} to accelerate PCIe DMA transfers.
+  \item \textbf{Version 4 (V4 --- Multi-Stream Optimizations):} Uses CUDA streams, overlap Left/Right H2D transfers with Stages 1--2 and overlap 4-strip Stage~6 warping with async D2H panorama copies.
 \end{enumerate}
 
 \section{Six-Stage Stitching Pipeline}
@@ -234,12 +234,12 @@ All five versions---V0 through V4---run the exact same six-stage pipeline with i
 
 In simple terms, each stage performs the following job:
 \begin{enumerate}[leftmargin=1.8em]
-  \item \textbf{Stage 1 --- Preprocessing:} Turns the color (RGB) image into black-and-white (grayscale) and smooths it with a $5 \times 5$ Box Blur so small noise dots do not look like real corners.
-  \item \textbf{Stage 2 --- Keypoint Detection:} Scans every pixel with FAST-9 to find sharp corners, keeps only the strongest corner in each $3 \times 3$ box (Non-Maximum Suppression), sorts and keeps the top 2000 corners, and finds each corner's angle.
+  \item \textbf{Stage 1 --- Preprocessing:} Turns the color (RGB) image into black-and-white (grayscale) and smooths it with a $5 \times 5$ Box Blur.
+  \item \textbf{Stage 2 --- Keypoint Detection:} Scans every pixel with FAST-9 to find sharp corners, keeps only the strongest corner in each $3 \times 3$ box (Non-Maximum Suppression), sorts and keeps the top-K corners, then finds each corner's angle.
   \item \textbf{Stage 3 --- Feature Description:} Builds a short 256-bit fingerprint (Rotated BRIEF) around each corner by comparing 256 pairs of nearby pixels, rotated to match the corner's angle.
   \item \textbf{Stage 4 --- Feature Matching:} Compares every corner in the left photo against every corner in the right photo by counting different bits (Hamming distance), keeping only clear matches using Lowe's ratio test.
   \item \textbf{Stage 5 --- Homography Estimation:} Uses RANSAC to test 2000 random groups of 4 matches, solves a $3 \times 3$ transform matrix $H$ for each trial, and picks the matrix that lines up the largest number of matching points (inliers).
-  \item \textbf{Stage 6 --- Warping and Blending:} Maps every pixel of the output canvas back onto the left and right photos using $H^{-1}$, blends pixels smoothly with bilinear sampling, and fades the overlap gently from left to right (linear feathering).
+  \item \textbf{Stage 6 --- Warping and Blending:} Maps every pixel of the output canvas back onto the left and right photos using $H^{-1}$, blends pixels smoothly with bilinear sampling, and fades the overlap from left to right (linear feathering).
 \end{enumerate}
 
 Table~\ref{tab:methods} summarizes the chosen algorithm and fixed settings defined in \texttt{ConfigParams} (\texttt{src/common.h}).
@@ -269,16 +269,16 @@ Table~\ref{tab:methods} summarizes the chosen algorithm and fixed settings defin
 To make each stage easy to follow, this section explains how the six core algorithms work in simple terms and lists the exact rules implemented in our code.
 
 \subsection{Stage 1: Grayscale Conversion and \texorpdfstring{$5 \times 5$}{5x5} Box Blur}
-Color channels are not needed to detect corners, so each RGB pixel is first converted to a single brightness value using standard luminance weights:
+Each RGB pixel is first converted to a single brightness value using standard formula:
 \[
   I = 0.299\,R + 0.587\,G + 0.114\,B.
 \]
-Next, a $5 \times 5$ \textbf{Box Blur} replaces each pixel with the simple average of its 25 surrounding pixels (all weights equal to $1/25$, clamping border coordinates to the nearest edge pixel). Smoothing reduces tiny sensor noise that would otherwise create false corners in Stage~2.
+Next, convolve a $5 \times 5$ \textbf{Box Blur} kernel (all weights equal to $1/25$.
 
 \subsection{Stage 2: FAST-9 Corner Detection, NMS, and Orientation}
 \begin{itemize}[leftmargin=1.8em]
   \item \textbf{FAST-9 (Features from Accelerated Segment Test):} For every center pixel $p$ with brightness $I_p$, FAST-9 checks the \textbf{16 pixels} on a circle of radius 3 around $p$ (Figure~\ref{fig:methods_visual}a). Pixel $p$ is marked as a corner if at least \textbf{9 contiguous pixels} on that ring are all brighter than $I_p + t$ or all darker than $I_p - t$ ($t = 20$). Its corner strength score is $S(p) = \sum_{k=0}^{15} |I_k - I_p|$.
-  \item \textbf{Non-Maximum Suppression (NMS) \& Top-K:} Real corners often trigger several adjacent pixels at once. NMS inspects each $3 \times 3$ window and keeps only the single strongest local peak, then sorts all surviving corners and keeps at most the top \textbf{2000} keypoints.
+  \item \textbf{Non-Maximum Suppression (NMS) \& Top-K:} Real corners often trigger several adjacent pixels at once. NMS inspects each $3 \times 3$ window and keeps only the single strongest local peak, then sorts all corners and keeps at most the top \textbf{2000} keypoints.
   \item \textbf{Orientation (Intensity Centroid):} So descriptors stay reliable even when the camera tilts, each keypoint computes a dominant angle from brightness moments over a $31 \times 31$ patch: $m_{10} = \sum \Delta x \cdot I$, $m_{01} = \sum \Delta y \cdot I$, and $\theta = \operatorname{atan2}(m_{01}, m_{10})$.
 \end{itemize}
 
