@@ -558,16 +558,16 @@ Before porting to CUDA, we verified that V0 produces accurate stitched panoramas
   \label{tab:v0_accuracy}
   \scriptsize
   \setlength{\tabcolsep}{4pt}
-  \begin{tabular}{@{} l c c c c r r @{}}
+  \begin{tabular}{@{} l c c c r r @{}}
     \toprule
-    \textbf{Dataset} & \textbf{KP (L / R)} & \textbf{Match / Inl.} & \textbf{Inlier \%} & \textbf{Corner Err.} & \textbf{V0 Avg} & \textbf{V0 Min} \\
+    \textbf{Dataset} & \textbf{KP (L / R)} & \textbf{Match / Inl.} & \textbf{Inlier \%} & \textbf{V0 Avg} & \textbf{V0 Min} \\
     \midrule
-    \texttt{site1\_outdoor/720p} & 1827 / 1383 & 316 / 282 & 89.24\% & 22.81 px & 240.769 & 237.635 \\
-    \texttt{site1\_outdoor/1080p} & 2000 / 2000 & 278 / 230 & 82.73\% & 14.80 px & 494.895 & 485.994 \\
-    \texttt{site1\_outdoor/4k} & 2000 / 2000 & 152 / 74 & 48.68\% & 51.89 px & 1714.270 & 1670.007 \\
-    \texttt{site2\_building/720p} & 1312 / 1023 & 263 / 209 & 79.47\% & 34.08 px & 290.765 & 217.287 \\
-    \texttt{site3\_indoor/720p} & 85 / 102 & 60 / 57 & 95.00\% & 1.40 px & 227.103 & 167.221 \\
-    \texttt{challenging/720p} & 718 / 1004 & 91 / 43 & 47.25\% & 32.50 px & 274.199 & 241.299 \\
+    \texttt{site1\_outdoor/720p} & 1827 / 1383 & 316 / 282 & 89.24\% & 240.769 & 237.635 \\
+    \texttt{site1\_outdoor/1080p} & 2000 / 2000 & 278 / 230 & 82.73\% & 494.895 & 485.994 \\
+    \texttt{site1\_outdoor/4k} & 2000 / 2000 & 152 / 74 & 48.68\% & 1714.270 & 1670.007 \\
+    \texttt{site2\_building/720p} & 1312 / 1023 & 263 / 209 & 79.47\% & 290.765 & 217.287 \\
+    \texttt{site3\_indoor/720p} & 85 / 102 & 60 / 57 & 95.00\% & 227.103 & 167.221 \\
+    \texttt{challenging/720p} & 718 / 1004 & 91 / 43 & 47.25\% & 274.199 & 241.299 \\
     \bottomrule
   \end{tabular}
 \end{table}
@@ -667,10 +667,6 @@ Figure~\ref{fig:v0_breakdown} highlights which stages dominate V0 at 4K and how 
   \caption{V0 CPU scaling across resolutions and stage breakdown at 4K on \texttt{site1\_outdoor}.}
   \label{fig:v0_breakdown}
 \end{figure}
-
-\begin{keybox}{Why V0 Strongly Motivates GPU Parallelization}
-Going from 720p to 4K increases the time by \textbf{9$\times$}. In V0, the three pixel-level stages---\textbf{Stage 2 Keypoint Detection (38.58\%)}, \textbf{Stage 1 Preprocessing (32.44\%)}, and \textbf{Stage 6 Warping \& Blending (24.64\%)}---all scale roughly 8--9$\times$ and consume \textbf{95.67\% of total 4K runtime} (up from 79.08\% at 720p). Meanwhile, Stages 3--5 stay small because keypoints are capped at 2000. Since almost 100\% of V0's work consists of independent pixel, keypoint, and trial computations, moving all six stages to the GPU in V1 unlocks massive parallelism.
-\end{keybox}
 
 % ============================================================================
 % CHAPTER 3: V1 BASIC CUDA IMPLEMENTATION
@@ -783,7 +779,7 @@ Implemented in \texttt{src/v1/matching.cu}, \texttt{matchKernel} assigns each th
 
 \subsection{Stage 5: Homography Estimation (GPU \texttt{cuRAND})}
 
-Implemented in \texttt{src/v1/homography.cu}, each RANSAC iteration is independent, so \texttt{ransacKernel} assigns \textbf{one GPU thread per trial} (2000 threads across 8 blocks of 256). Instead of generating random sample indices on the CPU and copying them over PCIe, each GPU thread draws its own 4 random matches directly inside the kernel using NVIDIA's standard \texttt{cuRAND} device library (\texttt{<curand\_kernel.h>}) initialized with \texttt{seed} and thread index \texttt{iter}. This keeps sampling deterministic and eliminates an extra CPU-to-GPU memory transfer. Each thread then solves the $8 \times 9$ Direct Linear Transform (DLT) system via Gaussian elimination in \texttt{double} precision and counts how many matches fall within 3.0 pixels. Finally, \texttt{selectBestKernel} launches one block of 256 threads that uses a fast parallel reduction in shared memory to pick the matrix $H$ with the highest inlier count.
+Implemented in \texttt{src/v1/homography.cu}, each RANSAC iteration is independent, so \texttt{ransacKernel} assigns \textbf{one GPU thread per trial} (2000 threads across 8 blocks of 256). Each GPU thread draws its own 4 random matches directly inside the kernel using NVIDIA's standard \texttt{cuRAND} device library (\texttt{<curand\_kernel.h>}) initialized with \texttt{seed} and thread index \texttt{iter}. Then \texttt{selectBestKernel} launches one block of 256 threads that uses a fast parallel reduction in shared memory to pick the matrix $H$ with the highest inlier count.
 
 \subsection{Stage 6: Warping and Blending}
 
@@ -825,31 +821,31 @@ Before analyzing speed, we verified that V1 produces accurate geometry matching 
 
 \begin{table}[H]
   \centering
-  \caption{Accuracy comparison between V0 (CPU) and V1 (Basic CUDA) across all 6 test cases. Corner error measures the average 4-corner distance against OpenCV's estimated homography.}
+  \caption{Accuracy comparison between V0 (CPU) and V1 (Basic CUDA) across all 6 test cases.}
   \label{tab:correctness}
   \scriptsize
-  \setlength{\tabcolsep}{4pt}
-  \begin{tabular}{@{} l c c c c c c @{}}
+  \setlength{\tabcolsep}{4.5pt}
+  \begin{tabular}{@{} l c c c c c @{}}
     \toprule
-    \textbf{Dataset} & \textbf{Ver.} & \textbf{Keypoints (L / R)} & \textbf{Matches / Inliers} & \textbf{Inlier \%} & \textbf{Corner Err.} & \textbf{Output Size} \\
+    \textbf{Dataset} & \textbf{Ver.} & \textbf{Keypoints (L / R)} & \textbf{Matches / Inliers} & \textbf{Inlier \%} & \textbf{Output Size} \\
     \midrule
-    \multirow{2}{*}{\texttt{site1\_outdoor/720p}} & V0 & 1827 / 1383 & 316 / 282 & 89.24\% & 22.81 px & $2201 \times 1153$ \\
-     & \textbf{V1} & 1825 / 1385 & 308 / 275 & 89.29\% & \textbf{15.29 px} & $2222 \times 1165$ \\
+    \multirow{2}{*}{\texttt{site1\_outdoor/720p}} & V0 & 1827 / 1383 & 316 / 282 & 89.24\% & $2201 \times 1153$ \\
+     & \textbf{V1} & 1825 / 1385 & 308 / 275 & 89.29\% & $2222 \times 1165$ \\
     \midrule
-    \multirow{2}{*}{\texttt{site1\_outdoor/1080p}} & V0 & 2000 / 2000 & 278 / 230 & 82.73\% & 14.80 px & $3312 \times 1741$ \\
-     & \textbf{V1} & 2000 / 2000 & 277 / 233 & 84.12\% & \textbf{10.13 px} & $3328 \times 1751$ \\
+    \multirow{2}{*}{\texttt{site1\_outdoor/1080p}} & V0 & 2000 / 2000 & 278 / 230 & 82.73\% & $3312 \times 1741$ \\
+     & \textbf{V1} & 2000 / 2000 & 277 / 233 & 84.12\% & $3328 \times 1751$ \\
     \midrule
-    \multirow{2}{*}{\texttt{site1\_outdoor/4k}} & V0 & 2000 / 2000 & 152 / 74 & 48.68\% & 51.89 px & $6612 \times 3450$ \\
-     & \textbf{V1} & 2000 / 2000 & 152 / 73 & 48.03\% & 56.45 px & $6611 \times 3442$ \\
+    \multirow{2}{*}{\texttt{site1\_outdoor/4k}} & V0 & 2000 / 2000 & 152 / 74 & 48.68\% & $6612 \times 3450$ \\
+     & \textbf{V1} & 2000 / 2000 & 152 / 73 & 48.03\% & $6611 \times 3442$ \\
     \midrule
-    \multirow{2}{*}{\texttt{site2\_building/720p}} & V0 & 1312 / 1023 & 263 / 209 & 79.47\% & 34.08 px & $2477 \times 1299$ \\
-     & \textbf{V1} & 1314 / 1026 & 266 / 212 & 79.70\% & \textbf{30.27 px} & $2462 \times 1291$ \\
+    \multirow{2}{*}{\texttt{site2\_building/720p}} & V0 & 1312 / 1023 & 263 / 209 & 79.47\% & $2477 \times 1299$ \\
+     & \textbf{V1} & 1314 / 1026 & 266 / 212 & 79.70\% & $2462 \times 1291$ \\
     \midrule
-    \multirow{2}{*}{\texttt{site3\_indoor/720p}} & V0 & 85 / 102 & 60 / 57 & 95.00\% & 1.40 px & $1884 \times 722$ \\
-     & \textbf{V1} & 85 / 103 & 58 / 55 & 94.83\% & \textbf{1.22 px} & $1885 \times 721$ \\
+    \multirow{2}{*}{\texttt{site3\_indoor/720p}} & V0 & 85 / 102 & 60 / 57 & 95.00\% & $1884 \times 722$ \\
+     & \textbf{V1} & 85 / 103 & 58 / 55 & 94.83\% & $1885 \times 721$ \\
     \midrule
-    \multirow{2}{*}{\texttt{challenging/720p}} & V0 & 718 / 1004 & 91 / 43 & 47.25\% & 32.50 px & $2470 \times 1171$ \\
-     & \textbf{V1} & 719 / 1002 & 92 / 46 & 50.00\% & \textbf{5.73 px} & $2374 \times 1153$ \\
+    \multirow{2}{*}{\texttt{challenging/720p}} & V0 & 718 / 1004 & 91 / 43 & 47.25\% & $2470 \times 1171$ \\
+     & \textbf{V1} & 719 / 1002 & 92 / 46 & 50.00\% & $2374 \times 1153$ \\
     \bottomrule
   \end{tabular}
 \end{table}
@@ -1719,16 +1715,16 @@ Finally, Table~\ref{tab:final_vs_opencv} benchmarks our completed \textbf{Versio
   \label{tab:final_vs_opencv}
   \scriptsize
   \setlength{\tabcolsep}{4pt}
-  \begin{tabular}{@{} l r r r c c c @{}}
+  \begin{tabular}{@{} l r r r c c @{}}
     \toprule
-    \textbf{Dataset} & \textbf{V0 Avg (ms)} & \textbf{OpenCV (ms)} & \textbf{V4 Avg (ms)} & \textbf{V4 vs V0} & \textbf{V4 vs OCV} & \textbf{Corner Err.} \\
+    \textbf{Dataset} & \textbf{V0 Avg (ms)} & \textbf{OpenCV (ms)} & \textbf{V4 Avg (ms)} & \textbf{V4 vs V0} & \textbf{V4 vs OCV} \\
     \midrule
-    \texttt{site1\_outdoor/720p} & 240.769 & 173.568 & \textbf{4.764} & \textbf{50.54$\times$} & \textbf{36.43$\times$} & 15.23 px \\
-    \texttt{site1\_outdoor/1080p} & 494.895 & 210.443 & \textbf{6.406} & \textbf{77.25$\times$} & \textbf{32.85$\times$} & 11.10 px \\
-    \texttt{site1\_outdoor/4k} & 1714.270 & 315.455 & \textbf{19.370} & \textbf{88.50$\times$} & \textbf{16.29$\times$} & 61.90 px \\
-    \texttt{site2\_building/720p} & 290.765 & 179.732 & \textbf{4.711} & \textbf{61.72$\times$} & \textbf{38.15$\times$} & 33.42 px \\
-    \texttt{site3\_indoor/720p} & 227.103 & 154.031 & \textbf{2.338} & \textbf{97.14$\times$} & \textbf{65.88$\times$} & \textbf{1.22 px} \\
-    \texttt{challenging/720p} & 274.199 & 159.904 & \textbf{3.771} & \textbf{72.71$\times$} & \textbf{42.40$\times$} & 28.15 px \\
+    \texttt{site1\_outdoor/720p} & 240.769 & 173.568 & \textbf{4.764} & \textbf{50.54$\times$} & \textbf{36.43$\times$} \\
+    \texttt{site1\_outdoor/1080p} & 494.895 & 210.443 & \textbf{6.406} & \textbf{77.25$\times$} & \textbf{32.85$\times$} \\
+    \texttt{site1\_outdoor/4k} & 1714.270 & 315.455 & \textbf{19.370} & \textbf{88.50$\times$} & \textbf{16.29$\times$} \\
+    \texttt{site2\_building/720p} & 290.765 & 179.732 & \textbf{4.711} & \textbf{61.72$\times$} & \textbf{38.15$\times$} \\
+    \texttt{site3\_indoor/720p} & 227.103 & 154.031 & \textbf{2.338} & \textbf{97.14$\times$} & \textbf{65.88$\times$} \\
+    \texttt{challenging/720p} & 274.199 & 159.904 & \textbf{3.771} & \textbf{72.71$\times$} & \textbf{42.40$\times$} \\
     \bottomrule
   \end{tabular}
 \end{table}
