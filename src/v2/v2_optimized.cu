@@ -19,7 +19,6 @@
 #include "v1/matching.cuh"
 #include "v1/warp_blend.cuh"
 #include "versions.h"
-#include "warp_blend.cuh"
 
 using namespace std;
 
@@ -168,7 +167,7 @@ Image run_v2_optimized(const Image& left, const Image& right, const ConfigParams
         panorama = Image(out_w, out_h, 3, false);
 
         gpu_timer.Start();
-        v2::warpAndBlend(d_rgb_left, left.width, left.height, d_rgb_right, right.width,
+        v1::warpAndBlend(d_rgb_left, left.width, left.height, d_rgb_right, right.width,
                          right.height, d_panorama, out_w, out_h, offset_x, offset_y, H_inv);
         gpu_timer.Stop();
         timing.warping_ms = gpu_timer.Elapsed();

@@ -17,6 +17,18 @@ using namespace std;
 
 namespace v1 {
 
+__constant__ float c_H_inv[9];
+
+__device__ float clampByte(float val) {
+    if (val < 0.0f) {
+        return 0.0f;
+    }
+    if (val > 255.0f) {
+        return 255.0f;
+    }
+    return val;
+}
+
 __device__ void bilinear(const uint8_t* img, int width, int height, float x, float y,
                          uint8_t out_rgb[3]) {
     int x0 = floor(x);
@@ -27,26 +39,25 @@ __device__ void bilinear(const uint8_t* img, int width, int height, float x, flo
     float wx = x - x0;
     float wy = y - y0;
 
+    float w00 = (1.0f - wx) * (1.0f - wy);
+    float w01 = (1.0f - wx) * wy;
+    float w10 = wx * (1.0f - wy);
+    float w11 = wx * wy;
+
     int idx00 = (x0 * width + y0) * 3;
     int idx01 = (x0 * width + y1) * 3;
     int idx10 = (x1 * width + y0) * 3;
     int idx11 = (x1 * width + y1) * 3;
 
     for (int c = 0; c < 3; ++c) {
-        float val = (1.0f - wx) * (1.0f - wy) * img[idx00 + c] + (1.0f - wx) * wy * img[idx01 + c] +
-                    wx * (1.0f - wy) * img[idx10 + c] + wx * wy * img[idx11 + c];
-        if (val < 0.0f) {
-            val = 0.0f;
-        } else if (val > 255.0f) {
-            val = 255.0f;
-        }
-        out_rgb[c] = val;
+        out_rgb[c] = clampByte(w00 * img[idx00 + c] + w01 * img[idx01 + c] + w10 * img[idx10 + c] +
+                               w11 * img[idx11 + c]);
     }
 }
 
 __global__ void warpBlendKernel(const uint8_t* left, int left_w, int left_h, const uint8_t* right,
                                 int right_w, int right_h, uint8_t* panorama, int out_w, int out_h,
-                                int offset_x, int offset_y, Homography H_inv) {
+                                int offset_x, int offset_y) {
     int out_y = blockIdx.x * blockDim.x + threadIdx.x;
     int out_x = blockIdx.y * blockDim.y + threadIdx.y;
     if (out_x >= out_h || out_y >= out_w) {
@@ -58,13 +69,14 @@ __global__ void warpBlendKernel(const uint8_t* left, int left_w, int left_h, con
 
     bool in_left = (lx >= 0 && lx < left_h && ly >= 0 && ly < left_w);
 
-    float w = H_inv.data[6] * lx + H_inv.data[7] * ly + H_inv.data[8];
+    float w = c_H_inv[6] * lx + c_H_inv[7] * ly + c_H_inv[8];
     bool in_right = false;
     float rx = 0.0f;
     float ry = 0.0f;
     if (fabs(w) > 1e-9f) {
-        rx = (H_inv.data[0] * lx + H_inv.data[1] * ly + H_inv.data[2]) / w;
-        ry = (H_inv.data[3] * lx + H_inv.data[4] * ly + H_inv.data[5]) / w;
+        float inv_w = 1.0f / w;
+        rx = (c_H_inv[0] * lx + c_H_inv[1] * ly + c_H_inv[2]) * inv_w;
+        ry = (c_H_inv[3] * lx + c_H_inv[4] * ly + c_H_inv[5]) * inv_w;
         in_right = (rx >= 0.0f && rx < right_h - 1 && ry >= 0.0f && ry < right_w - 1);
     }
 
@@ -78,10 +90,10 @@ __global__ void warpBlendKernel(const uint8_t* left, int left_w, int left_h, con
         float dist_left = left_w - 1 - ly;
         float dist_right = ry;
         float alpha = dist_left / (dist_left + dist_right + 1e-6f);
+        float inv_alpha = 1.0f - alpha;
 
         for (int c = 0; c < 3; ++c) {
-            float blended = alpha * left[left_idx + c] + (1.0f - alpha) * right_rgb[c];
-            panorama[out_idx + c] = blended;
+            panorama[out_idx + c] = alpha * left[left_idx + c] + inv_alpha * right_rgb[c];
         }
     } else if (in_left) {
         int left_idx = (lx * left_w + ly) * 3;
@@ -135,11 +147,17 @@ void computeOutputBounds(int left_w, int left_h, int right_w, int right_h, const
 void warpAndBlend(const uint8_t* d_left, int left_w, int left_h, const uint8_t* d_right,
                   int right_w, int right_h, uint8_t* d_panorama, int out_w, int out_h, int offset_x,
                   int offset_y, const Homography& H_inv) {
+    if (out_w <= 0 || out_h <= 0) {
+        return;
+    }
+
+    CHECK_CUDA(cudaMemcpyToSymbol(c_H_inv, H_inv.data, 9 * sizeof(float)));
+
     dim3 block(16, 16);
     dim3 grid((out_w + block.x - 1) / block.x, (out_h + block.y - 1) / block.y);
 
     warpBlendKernel<<<grid, block>>>(d_left, left_w, left_h, d_right, right_w, right_h, d_panorama,
-                                     out_w, out_h, offset_x, offset_y, H_inv);
+                                     out_w, out_h, offset_x, offset_y);
     CHECK_CUDA(cudaGetLastError());
 }
 
