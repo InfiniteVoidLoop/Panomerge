@@ -454,7 +454,6 @@ Table~\ref{tab:sample_cmds} lists the commands used to build the binary, run ben
     \toprule
     \textbf{Task} & \textbf{Command} \\
     \midrule
-    Build binary & \texttt{make -j\$(nproc)} \\
     General CLI syntax & \texttt{./stitch <left> <right> <output> -{}-version <0|1|2|3|4> -{}-runs <N>} \\
     Run V0 (CPU, 720p) & \texttt{./stitch data/site1\_outdoor/720p/left.jpg data/site1\_outdoor/720p/right.jpg out.jpg -{}-version 0 -{}-runs 5} \\
     Run V4 (GPU, 4K) & \texttt{./stitch data/site1\_outdoor/4k/left.jpg data/site1\_outdoor/4k/right.jpg out.jpg -{}-version 4 -{}-runs 5} \\
@@ -573,7 +572,7 @@ Before porting to CUDA, we verified that V0 produces accurate stitched panoramas
   \end{tabular}
 \end{table}
 
-\section{V0 Per-Stage Timing, Scaling, and Dominant Stages}
+\section{V0 Per-Stage Timing}
 
 Table~\ref{tab:v0_timing} shows how V0's execution time is divided across the six stages as image resolution grows from 720p to 1080p and 4K on \texttt{site1\_outdoor}.
 
@@ -583,20 +582,20 @@ Table~\ref{tab:v0_timing} shows how V0's execution time is divided across the si
   \label{tab:v0_timing}
   \scriptsize
   \setlength{\tabcolsep}{4.5pt}
-  \begin{tabular}{@{} l r r r r r r r @{}}
+  \begin{tabular}{@{} l r r r r r r @{}}
     \toprule
-    & \multicolumn{2}{c}{\textbf{720p (0.92M px)}} & \multicolumn{2}{c}{\textbf{1080p (2.07M px)}} & \multicolumn{2}{c}{\textbf{4K (8.29M px)}} & \textbf{4K / 720p} \\
+    & \multicolumn{2}{c}{\textbf{720p (0.92M px)}} & \multicolumn{2}{c}{\textbf{1080p (2.07M px)}} & \multicolumn{2}{c}{\textbf{4K (8.29M px)}} \\
     \cmidrule(lr){2-3} \cmidrule(lr){4-5} \cmidrule(lr){6-7}
-    \textbf{Pipeline Stage} & \textbf{Avg} & \textbf{Share} & \textbf{Avg} & \textbf{Share} & \textbf{Avg} & \textbf{Share} & \textbf{Growth} \\
+    \textbf{Pipeline Stage} & \textbf{Avg} & \textbf{Share} & \textbf{Avg} & \textbf{Share} & \textbf{Avg} & \textbf{Share} \\
     \midrule
-    Stage 1: Preprocessing & 60.930 & 25.31\% & 137.707 & 27.83\% & 556.142 & \textbf{32.44\%} & 9.13$\times$ \\
-    Stage 2: Keypoint Detection & 83.822 & 34.81\% & 178.252 & 36.02\% & 661.398 & \textbf{38.58\%} & 7.89$\times$ \\
-    Stage 3: BRIEF Description & 9.341 & 3.88\% & 11.845 & 2.39\% & 12.550 & 0.73\% & 1.34$\times$ \\
-    Stage 4: Feature Matching & 37.375 & 15.52\% & 59.692 & 12.06\% & 59.780 & 3.49\% & 1.60$\times$ \\
-    Stage 5: Homography (RANSAC) & 3.649 & 1.52\% & 3.328 & 0.67\% & 1.945 & 0.11\% & 0.53$\times$ \\
-    Stage 6: Warping \& Blending & 45.652 & 18.96\% & 104.071 & 21.03\% & 422.454 & \textbf{24.64\%} & 9.25$\times$ \\
+    Stage 1: Preprocessing & 60.930 & 25.31\% & 137.707 & 27.83\% & 556.142 & \textbf{32.44\%} \\
+    Stage 2: Keypoint Detection & 83.822 & 34.81\% & 178.252 & 36.02\% & 661.398 & \textbf{38.58\%} \\
+    Stage 3: BRIEF Description & 9.341 & 3.88\% & 11.845 & 2.39\% & 12.550 & 0.73\% \\
+    Stage 4: Feature Matching & 37.375 & 15.52\% & 59.692 & 12.06\% & 59.780 & 3.49\% \\
+    Stage 5: Homography (RANSAC) & 3.649 & 1.52\% & 3.328 & 0.67\% & 1.945 & 0.11\% \\
+    Stage 6: Warping \& Blending & 45.652 & 18.96\% & 104.071 & 21.03\% & 422.454 & \textbf{24.64\%} \\
     \midrule
-    \textbf{Total Pipeline Time} & \textbf{240.769} & \textbf{100.00\%} & \textbf{494.895} & \textbf{100.00\%} & \textbf{1714.270} & \textbf{100.00\%} & \textbf{7.12$\times$} \\
+    \textbf{Total Pipeline Time} & \textbf{240.769} & \textbf{100.00\%} & \textbf{494.895} & \textbf{100.00\%} & \textbf{1714.270} & \textbf{100.00\%} \\
     \bottomrule
   \end{tabular}
 \end{table}
