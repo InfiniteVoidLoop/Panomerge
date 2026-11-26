@@ -1140,7 +1140,7 @@ In \texttt{src/v2/preprocessing.cu}, V2 merges \texttt{rgbToGrayKernel} and \tex
 
 \subsection{Stage 2: Shared-Memory Halo Tiling}
 
-In \texttt{src/v2/fast\_9.cu}, V2 optimizes \texttt{v2::fastCornerKernel} by having each $(16, 16)$ thread block cooperatively load a $22 \times 22$ grayscale tile (radius 3 halo matching the FAST-9 Bresenham circle) into \texttt{\_\_shared\_\_ uint8\_t s\_gray[22][22]} once, replacing 17 repeated global-memory reads per thread with fast on-chip shared-memory reads. For \texttt{v2::nmsKernel}, over 98\% of pixels already have \texttt{score <= 0} and exit on the first check, so keeping this sparse early exit avoids unnecessary shared-memory tile loads.
+In \texttt{src/v2/fast\_9.cu}, V2 optimizes \texttt{v2::fastCornerKernel} by having each $(16, 16)$ thread block cooperatively load a $22 \times 22$ grayscale tile (radius 3 halo matching the FAST-9 Bresenham circle) into \texttt{\_\_shared\_\_ uint8\_t s\_gray[22][22]} once, replacing 17 repeated global-memory reads per thread with fast on-chip shared-memory reads.
 
 \section{Summary of Implementation Changes (V1 \texorpdfstring{$\to$}{->} V2)}
 
