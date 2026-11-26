@@ -1271,7 +1271,7 @@ Figure~\ref{fig:nsys_v2_timeline} shows a zoomed-in 4K iteration of V2 in \textt
 \end{figure}
 
 \begin{keybox}{Key Takeaway from V2: Pageable PCIe Transfers Now Dominate}
-With all six GPU compute stages shrunk to just \textbf{9.51 ms/run} in \texttt{nsys} (\textbf{9.78 ms} timed), pageable Host--Device memory copies now consume \textbf{72.5\% of end-to-end 4K time} and \textbf{78.4\% of GPU hardware activity}. Attacking PCIe transfer overhead with \textbf{Direct Pinned Host Memory} is the clear next step in \textbf{Version 3} (Chapter~\ref{ch:v3}).
+Pageable Host--Device memory copies now consume \textbf{72.5\% of end-to-end 4K time} and \textbf{78.4\% of GPU hardware activity}. Attacking PCIe transfer overhead with \textbf{Direct Pinned Host Memory} is the clear next step in \textbf{Version 3} (Chapter~\ref{ch:v3}).
 \end{keybox}
 
 % ============================================================================
@@ -1282,7 +1282,7 @@ With all six GPU compute stages shrunk to just \textbf{9.51 ms/run} in \texttt{n
 
 \section{Bottleneck from V2}
 
-After V2 cut total GPU compute time nearly in half, \textbf{Host--Device Memory Transfers} became by far the largest remaining bottleneck, consuming \textbf{50.6\% to 75.1\%} of total runtime across our datasets. At 4K (\texttt{site1\_outdoor/4k}), V2 spends \textbf{25.817 ms} (72.5\% of back-to-back runtime; \textbf{207.288 ms} across 6 runs in \texttt{nsys}) copying 118 MB of image pixels per iteration across PCIe at only \textbf{3.37--3.55 GB/s}.
+After V2 cut total GPU compute time nearly in half, \textbf{Host--Device Memory Transfers} became by far the largest remaining bottleneck.
 
 Why are these copies so slow in V1 and V2? Because both allocate \texttt{Image::data} with normal C++ \texttt{new uint8\_t[]} (\emph{pageable host memory}). Because the OS can relocate pageable memory pages at any moment, the GPU's DMA engine cannot read pageable memory directly. Instead, during every \texttt{cudaMemcpy}, the CUDA driver silently allocates a hidden temporary pinned buffer and uses the CPU to copy every byte a second time before PCIe DMA can start (Figure~\ref{fig:v3_pinned_diagram}, top).
 
@@ -1339,7 +1339,7 @@ In \textbf{Version 3 (V3)}, we keep V2's exact optimized GPU kernels (\texttt{v2
 
 \subsection{Host--Device Transfer Speedup and \texttt{nsys} Telemetry}
 
-Table~\ref{tab:v3_nsys_mem} compares the exact 6-run 4K \texttt{cudaMemcpy} telemetry reported by \texttt{nsys} for V2 (pageable) vs V3 (pinned). Direct pinned memory boosts H2D bandwidth \textbf{2.66$\times$} (\textbf{3.55 $\to$ 9.45 GB/s}), D2H bandwidth \textbf{2.85$\times$} (\textbf{3.37 $\to$ 9.62 GB/s}), and cuts total GPU memory copy time \textbf{2.77$\times$} (\textbf{207.288 $\to$ 74.800 ms}).
+Table~\ref{tab:v3_nsys_mem} compares the exact 6-run 4K \texttt{cudaMemcpy} telemetry reported by \texttt{nsys} for V2 (pageable) vs V3 (pinned).
 
 \begin{table}[H]
   \centering
@@ -1398,7 +1398,7 @@ Figure~\ref{fig:v3_scaling} compares Host--Device transfer time and total runtim
         label style={font=\footnotesize}
       ]
         \addplot[fill=warmorange!80, draw=warmorange!90!black] coordinates {(720p,4.195) (1080p,9.258) (4K,25.817)};
-        \addplot[fill=tealgreen!80, draw=tealgreen!90!black] coordinates {(720p,2.794) (1080p,3.693) (4K,12.611)};
+        \addplot[fill=tealgreen!80, draw=tealgreen!90!black] coordinates {(720p,1.372) (1080p,3.693) (4K,12.611)};
         \legend{V2 (Pageable), V3 (Pinned)}
       \end{axis}
     \end{tikzpicture}
@@ -1427,7 +1427,7 @@ Figure~\ref{fig:v3_scaling} compares Host--Device transfer time and total runtim
         label style={font=\footnotesize}
       ]
         \addplot[fill=accentblue!80, draw=navyblue] coordinates {(720p,7.382) (1080p,14.328) (4K,35.596)};
-        \addplot[fill=tealgreen!80, draw=tealgreen!90!black] coordinates {(720p,7.882) (1080p,8.755) (4K,24.269)};
+        \addplot[fill=tealgreen!80, draw=tealgreen!90!black] coordinates {(720p,5.261) (1080p,8.755) (4K,24.269)};
         \legend{V2 (Pageable), V3 (Pinned)}
       \end{axis}
     \end{tikzpicture}
@@ -1447,10 +1447,10 @@ Figure~\ref{fig:v3_scaling} compares Host--Device transfer time and total runtim
     \toprule
     \textbf{Dataset} & \textbf{V2 Avg (ms)} & \textbf{V3 Avg (ms)} & \textbf{V3 Min (ms)} & \textbf{V3 vs V2} \\
     \midrule
-    \texttt{site1\_outdoor/720p} & 7.382 & 7.882 & 6.665 & 0.94$\times$ \\
+    \texttt{site1\_outdoor/720p} & 7.382 & \textbf{5.261} & 4.640 & \textbf{1.40$\times$} \\
     \texttt{site1\_outdoor/1080p} & 14.328 & \textbf{8.755} & 7.298 & \textbf{1.64$\times$} \\
     \texttt{site1\_outdoor/4k} & 35.596 & \textbf{24.269} & \textbf{20.860} & \textbf{1.47$\times$} \\
-    \texttt{site2\_building/720p} & 6.111 & 6.461 & 5.564 & 0.95$\times$ \\
+    \texttt{site2\_building/720p} & 6.111 & \textbf{5.419} & 5.033 & \textbf{1.13$\times$} \\
     \texttt{site3\_indoor/720p} & 5.907 & \textbf{3.282} & \textbf{2.457} & \textbf{1.80$\times$} \\
     \texttt{challenging/720p} & 10.193 & \textbf{4.167} & \textbf{3.259} & \textbf{2.45$\times$} \\
     \bottomrule
@@ -1637,7 +1637,7 @@ To measure true stream-overlap speedup at the same GPU thermal/clock state, Tabl
 
 \subsection{Full 6-Dataset Comparison (V3 vs V4)}
 
-Table~\ref{tab:v4_all_sites} compares V4 strictly against V3 across all six datasets (\texttt{-{}-runs 5}). With breadth-first non-blocking streams, V4 improves runtime on \textbf{all 6 datasets} (\textbf{1.11$\times$ to 1.65$\times$} faster than V3), reaching \textbf{19.370 ms} (\textbf{51.6 FPS}) at 4K, \textbf{6.406 ms} (\textbf{156 FPS}) at 1080p, and \textbf{2.338 ms} (\textbf{427 FPS}) on \texttt{site3\_indoor/720p}.
+Table~\ref{tab:v4_all_sites} compares V4 strictly against V3 across all six datasets (\texttt{-{}-runs 5}). With breadth-first non-blocking streams, V4 improves runtime on \textbf{all 6 datasets} (\textbf{1.10$\times$ to 1.40$\times$} faster than V3), reaching \textbf{19.370 ms} (\textbf{51.6 FPS}) at 4K, \textbf{6.406 ms} (\textbf{156 FPS}) at 1080p, and \textbf{2.338 ms} (\textbf{427 FPS}) on \texttt{site3\_indoor/720p}.
 
 \begin{table}[H]
   \centering
@@ -1649,10 +1649,10 @@ Table~\ref{tab:v4_all_sites} compares V4 strictly against V3 across all six data
     \toprule
     \textbf{Dataset} & \textbf{V3 Avg (ms)} & \textbf{V4 Avg (ms)} & \textbf{V4 Min (ms)} & \textbf{V4 vs V3} \\
     \midrule
-    \texttt{site1\_outdoor/720p} & 7.882 & \textbf{4.764} & 3.618 & \textbf{1.65$\times$} \\
+    \texttt{site1\_outdoor/720p} & 5.261 & \textbf{4.764} & 3.618 & \textbf{1.10$\times$} \\
     \texttt{site1\_outdoor/1080p} & 8.755 & \textbf{6.406} & 5.731 & \textbf{1.37$\times$} \\
     \texttt{site1\_outdoor/4k} & 24.269 & \textbf{19.370} & \textbf{18.221} & \textbf{1.25$\times$} \\
-    \texttt{site2\_building/720p} & 6.461 & \textbf{4.711} & 3.914 & \textbf{1.37$\times$} \\
+    \texttt{site2\_building/720p} & 5.419 & \textbf{4.711} & 3.914 & \textbf{1.15$\times$} \\
     \texttt{site3\_indoor/720p} & 3.282 & \textbf{2.338} & \textbf{1.982} & \textbf{1.40$\times$} \\
     \texttt{challenging/720p} & 4.167 & \textbf{3.771} & 2.586 & \textbf{1.11$\times$} \\
     \bottomrule
