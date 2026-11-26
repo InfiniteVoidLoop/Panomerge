@@ -1042,18 +1042,18 @@ To verify exactly where the GPU spends time in V1, we profiled the 4K benchmark 
     \toprule
     \textbf{GPU Kernel / Operation} & \textbf{Calls} & \textbf{Total (ms)} & \textbf{Avg / Call (ms)} & \textbf{Share} \\
     \midrule
-    \texttt{v1::boxBlurKernel} (Stage 1) & 12 & 37.419 & 3.118 & \textbf{35.5\%} of kernels \\
-    \texttt{v1::warpBlendKernel} (Stage 6) & 6 & 35.275 & 5.879 & \textbf{33.5\%} of kernels \\
-    \texttt{v1::fastCornerKernel} (Stage 2) & 12 & 13.084 & 1.090 & 12.4\% of kernels \\
-    \texttt{v1::rgbToGrayKernel} (Stage 1) & 12 & 4.687 & 0.391 & 4.4\% of kernels \\
-    \texttt{v1::nmsKernel} (Stage 2) & 12 & 4.447 & 0.371 & 4.2\% of kernels \\
-    All other kernels (Stages 2--5 combined) & 132 & 10.573 & --- & 10.0\% of kernels \\
+    \texttt{v1::boxBlurKernel} (Stage 1) & 12 & 37.419 & 3.118 & \textbf{45.6\%} of kernels \\
+    \texttt{v1::fastCornerKernel} (Stage 2) & 12 & 13.084 & 1.090 & \textbf{15.9\%} of kernels \\
+    \texttt{v1::warpBlendKernel} (Stage 6) & 6 & 11.888 & 1.981 & 14.5\% of kernels \\
+    \texttt{v1::rgbToGrayKernel} (Stage 1) & 12 & 4.687 & 0.391 & 5.7\% of kernels \\
+    \texttt{v1::nmsKernel} (Stage 2) & 12 & 4.447 & 0.371 & 5.4\% of kernels \\
+    All other kernels (Stages 2--5 combined) & 132 & 10.573 & --- & 12.9\% of kernels \\
     \midrule
-    \textbf{Total GPU Kernel Execution} & \textbf{186} & \textbf{105.485} & \textbf{17.581 / run} & \textbf{33.2\%} of GPU work \\
+    \textbf{Total GPU Kernel Execution} & \textbf{186} & \textbf{82.098} & \textbf{13.683 / run} & \textbf{27.9\%} of GPU work \\
     \midrule
     \texttt{cudaMemcpy} Device-to-Host (415.2 MB) & 36 & 119.913 & 19.986 / run & 56.6\% of copies \\
     \texttt{cudaMemcpy} Host-to-Device (298.6 MB) & 24 & 92.067 & 15.345 / run & 43.4\% of copies \\
-    \textbf{Total GPU Memory Copies} & \textbf{60} & \textbf{211.985} & \textbf{35.331 / run} & \textbf{66.8\%} of GPU work \\
+    \textbf{Total GPU Memory Copies} & \textbf{60} & \textbf{211.985} & \textbf{35.331 / run} & \textbf{72.1\%} of GPU work \\
     \bottomrule
   \end{tabular}
 \end{table}
@@ -1186,12 +1186,12 @@ To compare pure kernel speed at the same laptop GPU thermal/clock state, Table~\
     Stage 3: BRIEF Description & 0.569 & 0.564 & 0.551 & 0.551 & 1.01$\times$ \\
     Stage 4: Feature Matching & 0.364 & 0.341 & 0.309 & 0.286 & 1.07$\times$ \\
     Stage 5: Homography (RANSAC) & 0.906 & 0.682 & 0.518 & 0.510 & 1.33$\times$ \\
-    \textbf{Stage 6: Warping \& Blending} & 5.972 & \textbf{2.089} & 3.937 & \textbf{1.925} & \textbf{2.86$\times$} \\
+    Stage 6: Warping \& Blending & 2.089 & 2.089 & 1.925 & 1.925 & 1.00$\times$ \\
     \midrule
-    \textbf{Kernel Total (Stages 1--6)} & 17.664 & \textbf{9.778} & 12.825 & \textbf{8.394} & \textbf{1.81$\times$} \\
+    \textbf{Kernel Total (Stages 1--6)} & 13.781 & \textbf{9.778} & 10.813 & \textbf{8.394} & \textbf{1.41$\times$} \\
     Host--Device Transfer (Pageable) & 32.608 & 25.817 & 27.668 & 22.207 & \textit{(72.5\% of V2)} \\
     \midrule
-    \textbf{Total Pipeline Time} & \textbf{50.270} & \textbf{35.596} & \textbf{44.318} & \textbf{30.999} & \textbf{1.41$\times$} \\
+    \textbf{Total Pipeline Time} & \textbf{46.389} & \textbf{35.595} & \textbf{38.481} & \textbf{30.601} & \textbf{1.30$\times$} \\
     \bottomrule
   \end{tabular}
 \end{table}
@@ -1204,7 +1204,7 @@ To compare pure kernel speed at the same laptop GPU thermal/clock state, Table~\
       bar width=15pt,
       width=0.80\textwidth,
       height=4.0cm,
-      ymin=0, ymax=22,
+      ymin=0, ymax=18,
       ylabel={Stage Time at 4K (ms)},
       symbolic x coords={Stage 1, Stage 2, Total Kernels (1--6)},
       xtick=data,
@@ -1218,7 +1218,7 @@ To compare pure kernel speed at the same laptop GPU thermal/clock state, Table~\
       label style={font=\footnotesize}
     ]
       \addplot[fill=warmorange!80, draw=warmorange!90!black] coordinates {
-        (Stage 1,5.539) (Stage 2,4.314) (Total Kernels (1--6),17.664)
+        (Stage 1,5.539) (Stage 2,4.314) (Total Kernels (1--6),13.781)
       };
       \addplot[fill=accentblue!85, draw=navyblue] coordinates {
         (Stage 1,2.825) (Stage 2,3.277) (Total Kernels (1--6),9.778)
@@ -1226,13 +1226,13 @@ To compare pure kernel speed at the same laptop GPU thermal/clock state, Table~\
       \legend{V1 (Basic Kernels), V2 (Optimized Kernels)}
     \end{axis}
   \end{tikzpicture}
-  \caption{Back-to-back 4K GPU compute reduction (V1 vs V2). Stage 1 drops \textbf{1.96$\times$} and Stage 2 drops \textbf{1.32$\times$}.}
+  \caption{Back-to-back 4K GPU compute reduction (V1 vs V2). Stage 1 drops \textbf{1.96$\times$}, Stage 2 drops \textbf{1.32$\times$}, and total kernel time drops \textbf{1.41$\times$} (13.78 $\to$ 9.78 ms).}
   \label{fig:v2_stage_compare}
 \end{figure}
 
 \subsection{Nsight Systems (\texttt{nsys}) Telemetry at 4K (Motivating V3)}
 
-Table~\ref{tab:v2_nsys} compares 6-run \texttt{nsys} GPU telemetry between V1 and V2 at 4K. Total kernel time drops to \textbf{57.068 ms} (\textbf{9.511 ms/run}), with Stage~1 (\texttt{v2::preprocessKernel}) speeding up \textbf{2.09$\times$} and Stage~2 (\texttt{v2::fastCornerKernel}) speeding up \textbf{1.30$\times$}.
+Table~\ref{tab:v2_nsys} compares 6-run \texttt{nsys} GPU telemetry between V1 and V2 at 4K. Total kernel time drops \textbf{1.44$\times$} from \textbf{82.098 ms} down to \textbf{57.068 ms} (\textbf{9.511 ms/run}), with Stage~1 (\texttt{v2::preprocessKernel}) speeding up \textbf{2.09$\times$} and Stage~2 (\texttt{v2::fastCornerKernel}) speeding up \textbf{1.30$\times$}.
 
 \begin{table}[H]
   \centering
@@ -1245,12 +1245,12 @@ Table~\ref{tab:v2_nsys} compares 6-run \texttt{nsys} GPU telemetry between V1 an
     \textbf{GPU Kernel / Operation (6 Runs)} & \textbf{Calls} & \textbf{V1 Total (ms)} & \textbf{V2 Total (ms)} & \textbf{V2 vs V1} \\
     \midrule
     Stage 1 (\texttt{rgbToGray}+\texttt{boxBlur} $\to$ \texttt{preprocess}) & 24 $\to$ 12 & 42.106 & \textbf{20.150} & \textbf{2.09$\times$} \\
-    Stage 6 (\texttt{warpBlendKernel}) & 6 & 35.275 & \textbf{11.888} & \textbf{2.97$\times$} \\
     Stage 2 (\texttt{fastCornerKernel}) & 12 & 13.084 & \textbf{10.084} & \textbf{1.30$\times$} \\
     Stage 2 (\texttt{nmsKernel}) & 12 & 4.447 & 4.405 & 1.01$\times$ \\
+    Stage 6 (\texttt{warpBlendKernel}, shared with V1) & 6 & 11.888 & 11.888 & 1.00$\times$ \\
     All other kernels (Stages 2--5 combined) & 132 $\to$ 126 & 10.573 & 10.541 & 1.00$\times$ \\
     \midrule
-    \textbf{Total GPU Kernel Execution} & \textbf{186 $\to$ 168} & \textbf{105.485} & \textbf{57.068} & \textbf{1.85$\times$} \\
+    \textbf{Total GPU Kernel Execution} & \textbf{186 $\to$ 168} & \textbf{82.098} & \textbf{57.068} & \textbf{1.44$\times$} \\
     \midrule
     \texttt{cudaMemcpy} D2H (415.1 MB, pageable) & 36 & 119.913 & 123.068 & \textit{(unoptimized)} \\
     \texttt{cudaMemcpy} H2D (298.6 MB, pageable) & 24 $\to$ 30 & 92.067 & 84.213 & \textit{(unoptimized)} \\
