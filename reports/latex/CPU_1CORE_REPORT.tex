@@ -1105,14 +1105,11 @@ Figure~\ref{fig:v1_breakdown} illustrates the percentage of V1's 4K pipeline tim
 
 \subsection{Main Bottlenecks Identified in V1}
 
-Based directly on the benchmark tables and \texttt{nsys} profile above, three clear bottlenecks limit V1's performance:
+Based directly on the benchmark tables and \texttt{nsys} profile above, two clear bottlenecks limit V1's performance:
 
 \begin{enumerate}[leftmargin=1.8em]
-  \item \textbf{Repeated Global Memory Traffic in Stage 1  and Stage 2:}
+  \item \textbf{Repeated Global Memory Traffic in Stage 1 and Stage 2:}
   Stage~1 runs two separate kernels (\texttt{rgbToGrayKernel} and \texttt{boxBlurKernel}), writing and re-reading a full 4K intermediate grayscale image in slow VRAM. Furthermore, both \texttt{boxBlurKernel} ($5 \times 5$ window = 25 reads/pixel) and \texttt{fastCornerKernel} (17 reads/pixel) read overlapping neighbor pixels directly from global memory instead of reusing them in fast on-chip shared memory.
-
-  \item \textbf{Uncached Matrix and Redundant Work in Stage 6 (33.5\% of Kernels):}
-  At 4K, \texttt{v1::warpBlendKernel} runs over $\sim$22.9 million output pixels, computing two divisions (\texttt{nx / w} and \texttt{ny / w}) per pixel, recomputing bilinear weights inside the 3-channel RGB loop, and passing \texttt{H\_inv} without constant-memory caching.
 
   \item \textbf{Slow Pageable Host--Device Transfers (31.304 ms / 63.66\% at 4K):}
   V1 stores the input images and output panorama in normal CPU memory (\emph{pageable memory}), forcing the CUDA driver to copy every byte through a hidden pinned staging buffer on the CPU before PCIe DMA can run.
@@ -1128,7 +1125,7 @@ Following a clean algorithm-first progression, we optimize the \textbf{compute k
 
 \section{Compute Bottlenecks from V1}
 
-Profiling V1 at 4K (Table~\ref{tab:nsys}) showed that three pixel-level stages---\textbf{Stage 1 Preprocessing (39.9\% of kernels)}, \textbf{Stage 6 Warping \& Blending (33.5\%)}, and \textbf{Stage 2 Keypoint Detection (16.6\%)}---consume \textbf{90.0\%} of all GPU kernel time, while Stages 3--5 take only 10.0\%. \textbf{Version 2 (V2)} rewrites the kernels for Stages 1, 2, and 6 inside \texttt{src/v2/} while keeping V1's pageable host memory and Stages 3--5 unchanged so every kernel speedup is measured in isolation.
+Profiling V1 at 4K (Table~\ref{tab:nsys}) showed that \textbf{Stage 1 Preprocessing} and \textbf{Stage 2 Keypoint Detection} dominate pixel-level global memory traffic because they repeatedly read overlapping neighbor windows directly from slow VRAM. \textbf{Version 2 (V2)} optimizes the kernels for Stages 1 and 2 inside \texttt{src/v2/} while keeping V1's pageable host memory and Stages 3--6 unchanged so every kernel speedup is measured in isolation.
 
 \section{Optimization Techniques}
 
@@ -1144,10 +1141,6 @@ In \texttt{src/v2/preprocessing.cu}, V2 merges \texttt{rgbToGrayKernel} and \tex
 \subsection{Stage 2: Shared-Memory Halo Tiling}
 
 In \texttt{src/v2/fast\_9.cu}, V2 optimizes \texttt{v2::fastCornerKernel} by having each $(16, 16)$ thread block cooperatively load a $22 \times 22$ grayscale tile (radius 3 halo matching the FAST-9 Bresenham circle) into \texttt{\_\_shared\_\_ uint8\_t s\_gray[22][22]} once, replacing 17 repeated global-memory reads per thread with fast on-chip shared-memory reads. For \texttt{v2::nmsKernel}, over 98\% of pixels already have \texttt{score <= 0} and exit on the first check, so keeping this sparse early exit avoids unnecessary shared-memory tile loads.
-
-\subsection{Stage 6: Constant-Memory \texorpdfstring{$H^{-1}$}{H-inv}}
-
-In \texttt{src/v2/warp\_blend.cu}, V2 keeps the clean one-thread-per-output-pixel mapping and stores the 9 \texttt{float} entries of $H^{-1}$ in hardware constant memory (\texttt{\_\_constant\_\_ float c\_H\_inv[9]}) via \texttt{cudaMemcpyToSymbol}, broadcasting the inverse homography matrix across every warp from the constant cache.
 
 \section{Summary of Implementation Changes (V1 \texorpdfstring{$\to$}{->} V2)}
 
@@ -1165,8 +1158,7 @@ Table~\ref{tab:v2_changes} summarizes the exact kernel modifications introduced 
     \midrule
     Stage 1 Preprocess & \texttt{preprocessing.cu} & Fused RGB $\to$ Gray + $5 \times 5$ blur into \texttt{preprocessKernel}; $22 \times 22$ shared halo tile; \texttt{\_\_constant\_\_ c\_blur\_kernel[49]}; removed \texttt{d\_gray\_tmp}. \\
     Stage 2 FAST-9 & \texttt{fast\_9.cu} & $22 \times 22$ shared-memory halo tile in \texttt{fastCornerKernel} (radius-3 circle reads from on-chip shared memory). \\
-    Stage 6 Warp/Blend & \texttt{warp\_blend.cu} & Stores $H^{-1}$ in \texttt{\_\_constant\_\_ float c\_H\_inv[9]} via \texttt{cudaMemcpyToSymbol} (1 thread/pixel). \\
-    Pipeline & \texttt{v2\_optimized.cu} & Keeps V1 pageable host memory and Stages 3--5; removes \texttt{d\_gray\_tmp\_*} and \texttt{d\_blur\_kernel} allocations. \\
+    Pipeline & \texttt{v2\_optimized.cu} & Keeps V1 pageable host memory and Stages 3--6; removes \texttt{d\_gray\_tmp\_*} and \texttt{d\_blur\_kernel} allocations. \\
     \bottomrule
   \end{tabularx}
 \end{table}
@@ -1214,9 +1206,9 @@ To compare pure kernel speed at the same laptop GPU thermal/clock state, Table~\
       height=4.0cm,
       ymin=0, ymax=22,
       ylabel={Stage Time at 4K (ms)},
-      symbolic x coords={Stage 1, Stage 2, Stage 6, Total Kernels (1--6)},
+      symbolic x coords={Stage 1, Stage 2, Total Kernels (1--6)},
       xtick=data,
-      enlarge x limits=0.20,
+      enlarge x limits=0.25,
       legend style={at={(0.03,0.95)}, anchor=north west, font=\scriptsize},
       ymajorgrids=true,
       grid style=dashed,
@@ -1226,21 +1218,21 @@ To compare pure kernel speed at the same laptop GPU thermal/clock state, Table~\
       label style={font=\footnotesize}
     ]
       \addplot[fill=warmorange!80, draw=warmorange!90!black] coordinates {
-        (Stage 1,5.539) (Stage 2,4.314) (Stage 6,5.972) (Total Kernels (1--6),17.664)
+        (Stage 1,5.539) (Stage 2,4.314) (Total Kernels (1--6),17.664)
       };
       \addplot[fill=accentblue!85, draw=navyblue] coordinates {
-        (Stage 1,2.825) (Stage 2,3.277) (Stage 6,2.089) (Total Kernels (1--6),9.778)
+        (Stage 1,2.825) (Stage 2,3.277) (Total Kernels (1--6),9.778)
       };
       \legend{V1 (Basic Kernels), V2 (Optimized Kernels)}
     \end{axis}
   \end{tikzpicture}
-  \caption{Back-to-back 4K GPU compute reduction (V1 vs V2). Stage 1 drops \textbf{1.96$\times$}, Stage 2 drops \textbf{1.32$\times$}, Stage 6 drops \textbf{2.86$\times$}, and total kernel time drops \textbf{1.81$\times$} (17.66 $\to$ 9.78 ms).}
+  \caption{Back-to-back 4K GPU compute reduction (V1 vs V2). Stage 1 drops \textbf{1.96$\times$} and Stage 2 drops \textbf{1.32$\times$}.}
   \label{fig:v2_stage_compare}
 \end{figure}
 
 \subsection{Nsight Systems (\texttt{nsys}) Telemetry at 4K (Motivating V3)}
 
-Table~\ref{tab:v2_nsys} compares 6-run \texttt{nsys} GPU telemetry between V1 and V2 at 4K. Total kernel time drops \textbf{1.85$\times$} from \textbf{105.485 ms} down to \textbf{57.068 ms} (\textbf{9.511 ms/run}), with Stage~1 (\texttt{v2::preprocessKernel}) speeding up \textbf{2.09$\times$}, Stage~6 (\texttt{v2::warpBlendKernel}) speeding up \textbf{2.97$\times$}, and Stage~2 (\texttt{v2::fastCornerKernel}) speeding up \textbf{1.30$\times$}.
+Table~\ref{tab:v2_nsys} compares 6-run \texttt{nsys} GPU telemetry between V1 and V2 at 4K. Total kernel time drops to \textbf{57.068 ms} (\textbf{9.511 ms/run}), with Stage~1 (\texttt{v2::preprocessKernel}) speeding up \textbf{2.09$\times$} and Stage~2 (\texttt{v2::fastCornerKernel}) speeding up \textbf{1.30$\times$}.
 
 \begin{table}[H]
   \centering
@@ -1267,14 +1259,14 @@ Table~\ref{tab:v2_nsys} compares 6-run \texttt{nsys} GPU telemetry between V1 an
   \end{tabular}
 \end{table}
 
-Figure~\ref{fig:nsys_v2_timeline} shows a zoomed-in 4K iteration of V2 in \texttt{nsys-ui}. Compared to V1, Stage~1 now runs as a single fused \texttt{v2::preprocessKernel} per image and \texttt{v2::warpBlendKernel} shrinks to $\sim$2 ms, leaving the long pageable \texttt{HtoD} (green) and \texttt{DtoH} (red) transfers dominating \textbf{75.4\%} of GPU hardware activity.
+Figure~\ref{fig:nsys_v2_timeline} shows a zoomed-in 4K iteration of V2 in \texttt{nsys-ui}. Compared to V1, Stage~1 now runs as a single fused \texttt{v2::preprocessKernel} per image, leaving the long pageable \texttt{HtoD} (green) and \texttt{DtoH} (red) transfers dominating \textbf{75.4\%} of GPU hardware activity.
 
 \begin{figure}[H]
   \centering
   \setlength{\fboxsep}{0pt}
   \setlength{\fboxrule}{0.5pt}
   \fcolorbox{gray!50}{white}{\includegraphics[width=0.99\textwidth]{img/nsys_v2_4k.png}}
-  \caption{Nsight Systems (\texttt{nsys-ui}) GPU hardware timeline zoomed into one 4K iteration of V2. Fused \texttt{v2::preprocessKernel} and optimized \texttt{v2::warpBlendKernel} shrink total kernel share to 24.6\%, exposing pageable \texttt{HtoD}/\texttt{DtoH} transfers (75.4\%) as the clear bottleneck for V3.}
+  \caption{Nsight Systems (\texttt{nsys-ui}) GPU hardware timeline zoomed into one 4K iteration of V2. Fused \texttt{v2::preprocessKernel} and tiled \texttt{v2::fastCornerKernel} shrink total kernel share to 24.6\%, exposing pageable \texttt{HtoD}/\texttt{DtoH} transfers (75.4\%) as the clear bottleneck for V3.}
   \label{fig:nsys_v2_timeline}
 \end{figure}
 
@@ -1336,7 +1328,7 @@ Why are these copies so slow in V1 and V2? Because both allocate \texttt{Image::
 
 \section{Optimization Idea and Implementation Changes}
 
-In \textbf{Version 3 (V3)}, we keep V2's exact optimized GPU kernels (\texttt{v2::preprocessing}, \texttt{v2::keypointDetection}, \texttt{v2::warpAndBlend}) and eliminate the hidden CPU staging copy by allocating all host-side transfer buffers directly in \textbf{page-locked (pinned) host memory} via \texttt{cudaMallocHost}:
+In \textbf{Version 3 (V3)}, we keep V2's exact optimized GPU kernels (\texttt{v2::preprocessing}, \texttt{v2::keypointDetection}) and eliminate the hidden CPU staging copy by allocating all host-side transfer buffers directly in \textbf{page-locked (pinned) host memory} via \texttt{cudaMallocHost}:
 \begin{itemize}[leftmargin=1.8em]
   \item \textbf{Pinned \texttt{Image} Support (\texttt{src/common.h}, \texttt{src/cuda\_utils.cuh}):} \texttt{Image(w, h, c, bool pinned)} allocates with \texttt{cudaMallocHost} and frees with \texttt{cudaFreeHost} when \texttt{pinned == true}.
   \item \textbf{Direct Pinned Input Loading (\texttt{src/main.cu}):} Sets \texttt{bool use\_pinned = (version >= 3);} so JPEG pixels are decoded directly into pinned host buffers for V3 and V4 (while V1 and V2 stay strictly pageable).
@@ -1750,7 +1742,7 @@ Table~\ref{tab:final_summary} summarizes the complete measure--optimize--verify 
     \midrule
     \textbf{V0} & Single-threaded C++17 CPU baseline & 1714.270 & --- & 1.00$\times$ \\
     \textbf{V1} & Basic CUDA GPU port (all 6 stages + \texttt{cuRAND}) & 49.177 & 34.86$\times$ & 34.86$\times$ \\
-    \textbf{V2} & Kernel optimizations (Stage~1 fusion/shared/const, Stage~2 shared tile, Stage~6 const $H^{-1}$) & 35.596 & 1.38$\times$ & 48.16$\times$ \\
+    \textbf{V2} & Kernel optimizations (Stage~1 fusion/shared/const, Stage~2 shared tile) & 35.596 & 1.38$\times$ & 48.16$\times$ \\
     \textbf{V3} & Direct pinned host memory (\texttt{cudaMallocHost}, 2.77$\times$ faster PCIe copies) & 24.269 & 1.47$\times$ & 70.64$\times$ \\
     \textbf{V4} & Multi-stream overlap (breadth-first dual-stream L/R + 4-strip Stage~6/D2H) & \textbf{19.370} & \textbf{1.25$\times$} & \textbf{88.50$\times$} \\
     \bottomrule
