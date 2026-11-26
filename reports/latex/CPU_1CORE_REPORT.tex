@@ -273,13 +273,19 @@ Each RGB pixel is first converted to a single brightness value using standard fo
 \[
   I = 0.299\,R + 0.587\,G + 0.114\,B.
 \]
-Next, convolve a $5 \times 5$ \textbf{Box Blur} kernel (all weights equal to $1/25$.
+Next, convolve a $5 \times 5$ \textbf{Box Blur} kernel (all weights equal to $1/25$).
 
 \subsection{Stage 2: FAST-9 Corner Detection, NMS, and Orientation}
 \begin{itemize}[leftmargin=1.8em]
-  \item \textbf{FAST-9 (Features from Accelerated Segment Test):} For every center pixel $p$ with brightness $I_p$, FAST-9 checks the \textbf{16 pixels} on a circle of radius 3 around $p$ (Figure~\ref{fig:methods_visual}a). Pixel $p$ is marked as a corner if at least \textbf{9 contiguous pixels} on that ring are all brighter than $I_p + t$ or all darker than $I_p - t$ ($t = 20$). Its corner strength score is $S(p) = \sum_{k=0}^{15} |I_k - I_p|$.
+  \item \textbf{FAST-9 (Features from Accelerated Segment Test):} For every center pixel $p$ with brightness $I_p$, FAST-9 checks the \textbf{16 pixels} on a circle of radius 3 around $p$ (Figure~\ref{fig:methods_visual}a). Pixel $p$ is marked as a corner if at least \textbf{9 contiguous pixels} on that ring are all brighter than $I_p + t$ or all darker than $I_p - t$ ($t = 20$). Its corner strength score is:
+  \[
+    S(p) = \sum_{k=0}^{15} |I_k - I_p|.
+  \]
   \item \textbf{Non-Maximum Suppression (NMS) \& Top-K:} Real corners often trigger several adjacent pixels at once. NMS inspects each $3 \times 3$ window and keeps only the single strongest local peak, then sorts all corners and keeps at most the top \textbf{2000} keypoints.
-  \item \textbf{Orientation (Intensity Centroid):} So descriptors stay reliable even when the camera tilts, each keypoint computes a dominant angle from brightness moments over a $31 \times 31$ patch: $m_{10} = \sum \Delta x \cdot I$, $m_{01} = \sum \Delta y \cdot I$, and $\theta = \operatorname{atan2}(m_{01}, m_{10})$.
+  \item \textbf{Orientation (Intensity Centroid):} So descriptors stay reliable even when the camera tilts, each keypoint computes a dominant angle from brightness moments over a $31 \times 31$ patch:
+  \[
+    m_{10} = \sum \Delta x \cdot I, \qquad m_{01} = \sum \Delta y \cdot I, \qquad \theta = \operatorname{atan2}(m_{01}, m_{10}).
+  \]
 \end{itemize}
 
 \subsection{Stage 3: 256-Bit Rotated BRIEF Descriptor}
