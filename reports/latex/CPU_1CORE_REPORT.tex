@@ -1108,7 +1108,7 @@ Figure~\ref{fig:v1_breakdown} illustrates the percentage of V1's 4K pipeline tim
 Based directly on the benchmark tables and \texttt{nsys} profile above, three clear bottlenecks limit V1's performance:
 
 \begin{enumerate}[leftmargin=1.8em]
-  \item \textbf{Repeated Global Memory Traffic in Stage 1 (39.9\% of Kernels) and Stage 2 (16.6\% of Kernels):}
+  \item \textbf{Repeated Global Memory Traffic in Stage 1  and Stage 2:}
   Stage~1 runs two separate kernels (\texttt{rgbToGrayKernel} and \texttt{boxBlurKernel}), writing and re-reading a full 4K intermediate grayscale image in slow VRAM. Furthermore, both \texttt{boxBlurKernel} ($5 \times 5$ window = 25 reads/pixel) and \texttt{fastCornerKernel} (17 reads/pixel) read overlapping neighbor pixels directly from global memory instead of reusing them in fast on-chip shared memory.
 
   \item \textbf{Uncached Matrix and Redundant Work in Stage 6 (33.5\% of Kernels):}
