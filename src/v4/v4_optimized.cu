@@ -258,7 +258,6 @@ Image run_v4_optimized(const Image& left, const Image& right, const ConfigParams
         v4::uploadInverseHomography(H_inv);
 
         int rows_per_strip = (out_h + NUM_STREAMS - 1) / NUM_STREAMS;
-        bool strip_used[NUM_STREAMS] = {false, false, false, false};
 
         for (int i = 0; i < NUM_STREAMS; ++i) {
             int row_start = i * rows_per_strip;
@@ -269,7 +268,6 @@ Image run_v4_optimized(const Image& left, const Image& right, const ConfigParams
             int strip_h = row_end - row_start;
             size_t byte_offset = (size_t)row_start * out_w * 3 * sizeof(uint8_t);
             size_t strip_bytes = (size_t)strip_h * out_w * 3 * sizeof(uint8_t);
-            strip_used[i] = true;
 
             // Render horizontal strip i on streams[i], then immediately copy D2H on streams[i]
             v4::warpAndBlendRange(d_rgb_left, left.width, left.height, d_rgb_right, right.width,
@@ -281,9 +279,7 @@ Image run_v4_optimized(const Image& left, const Image& right, const ConfigParams
         }
 
         for (int i = 0; i < NUM_STREAMS; ++i) {
-            if (strip_used[i]) {
-                CHECK_CUDA(cudaStreamSynchronize(streams[i]));
-            }
+            CHECK_CUDA(cudaStreamSynchronize(streams[i]));
         }
         CHECK_CUDA(cudaEventRecord(ev_p3_end, 0));
         CHECK_CUDA(cudaEventSynchronize(ev_p3_end));
@@ -292,7 +288,7 @@ Image run_v4_optimized(const Image& left, const Image& right, const ConfigParams
         // Wall span of Stage 6 kernels vs exposed (non-hidden) final-strip D2H tail
         double max_warp_end = 0.0;
         for (int i = 0; i < NUM_STREAMS; ++i) {
-            if (strip_used[i]) {
+            if (i * rows_per_strip < out_h) {
                 max_warp_end =
                     max(max_warp_end, (double)eventElapsedMs(ev_p3_start, ev_s6_warp_end[i]));
             }
