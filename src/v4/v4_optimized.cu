@@ -110,13 +110,13 @@ Image run_v4_optimized(const Image& left, const Image& right, const ConfigParams
     CHECK_CUDA(cudaMalloc(&d_best_H, sizeof(Homography)));
     CHECK_CUDA(cudaMalloc(&d_best_inliers, sizeof(int)));
 
-    // Create 4 non-blocking CUDA streams (streams[0..1] for Left/Right, streams[0..3] for Stage 6 strips)
+    // Create 4 CUDA streams (streams[0..1] for Left/Right, streams[0..3] for Stage 6 strips)
     cudaStream_t streams[NUM_STREAMS];
     for (int i = 0; i < NUM_STREAMS; ++i) {
-        CHECK_CUDA(cudaStreamCreateWithFlags(&streams[i], cudaStreamNonBlocking));
+        CHECK_CUDA(cudaStreamCreate(&streams[i]));
     }
 
-    // Non-blocking timing events for Phase 1 (Left/Right overlap) and Phase 3 (Stage 6 overlap)
+    // Timing events for Phase 1 (Left/Right overlap) and Phase 3 (Stage 6 overlap)
     cudaEvent_t ev_p1_start, ev_p1_end;
     cudaEvent_t ev_l_pre_s, ev_l_kp_s, ev_r_pre_s, ev_r_kp_s;
     cudaEvent_t ev_p3_start, ev_p3_end;
@@ -148,25 +148,23 @@ Image run_v4_optimized(const Image& left, const Image& right, const ConfigParams
     CHECK_CUDA(cudaMemset(d_num_cand_left, 0, sizeof(int)));
     CHECK_CUDA(cudaMemset(d_num_cand_right, 0, sizeof(int)));
 
-    // Breadth-first submission so Right H2D overlaps immediately with Left Stage 1
-    // (avoids false Copy-Engine dependency behind Stream 0's Stage 2 D2H count)
-    CHECK_CUDA(cudaMemcpyAsync(d_rgb_left, left.data, left_rgb_bytes, cudaMemcpyHostToDevice,
-                               streams[0]));
+    // Stream 0: Left image (H2D -> Stage 1 -> Stage 2)
+    CHECK_CUDA(
+        cudaMemcpyAsync(d_rgb_left, left.data, left_rgb_bytes, cudaMemcpyHostToDevice, streams[0]));
     CHECK_CUDA(cudaEventRecord(ev_l_pre_s, streams[0]));
     v4::preprocessing(d_rgb_left, d_blur_left, left.width, left.height, params.filter_width,
                       streams[0]);
-
-    CHECK_CUDA(cudaMemcpyAsync(d_rgb_right, right.data, right_rgb_bytes, cudaMemcpyHostToDevice,
-                               streams[1]));
-    CHECK_CUDA(cudaEventRecord(ev_r_pre_s, streams[1]));
-    v4::preprocessing(d_rgb_right, d_blur_right, right.width, right.height, params.filter_width,
-                      streams[1]);
-
     CHECK_CUDA(cudaEventRecord(ev_l_kp_s, streams[0]));
     v4::detectCandidatesAsync(d_blur_left, d_score_map_left, d_kp_left, d_num_cand_left,
                               h_num_cand_left, max_cand_left, left.width, left.height, params,
                               streams[0]);
 
+    // Stream 1: Right image (H2D -> Stage 1 -> Stage 2)
+    CHECK_CUDA(cudaMemcpyAsync(d_rgb_right, right.data, right_rgb_bytes, cudaMemcpyHostToDevice,
+                               streams[1]));
+    CHECK_CUDA(cudaEventRecord(ev_r_pre_s, streams[1]));
+    v4::preprocessing(d_rgb_right, d_blur_right, right.width, right.height, params.filter_width,
+                      streams[1]);
     CHECK_CUDA(cudaEventRecord(ev_r_kp_s, streams[1]));
     v4::detectCandidatesAsync(d_blur_right, d_score_map_right, d_kp_right, d_num_cand_right,
                               h_num_cand_right, max_cand_right, right.width, right.height, params,
@@ -205,8 +203,8 @@ Image run_v4_optimized(const Image& left, const Image& right, const ConfigParams
 
     // Stage 3 (GPU): Feature Description (256-bit Rotated BRIEF)
     gpu_timer.Start();
-    v1::keypointDescriptor(d_blur_left, d_kp_left, num_kp_left, left.width, left.height,
-                           d_patterns, d_desc_left);
+    v1::keypointDescriptor(d_blur_left, d_kp_left, num_kp_left, left.width, left.height, d_patterns,
+                           d_desc_left);
     v1::keypointDescriptor(d_blur_right, d_kp_right, num_kp_right, right.width, right.height,
                            d_patterns, d_desc_right);
     gpu_timer.Stop();
@@ -295,7 +293,8 @@ Image run_v4_optimized(const Image& left, const Image& right, const ConfigParams
         double max_warp_end = 0.0;
         for (int i = 0; i < NUM_STREAMS; ++i) {
             if (strip_used[i]) {
-                max_warp_end = max(max_warp_end, (double)eventElapsedMs(ev_p3_start, ev_s6_warp_end[i]));
+                max_warp_end =
+                    max(max_warp_end, (double)eventElapsedMs(ev_p3_start, ev_s6_warp_end[i]));
             }
         }
         double warp_wall_ms = min(phase3_wall_ms, max_warp_end);
