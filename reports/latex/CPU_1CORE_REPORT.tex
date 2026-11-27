@@ -458,7 +458,7 @@ Table~\ref{tab:sample_cmds} lists the commands used to run benchmarks across ver
     Run V0 (CPU, 720p) & \texttt{./stitch data/site1\_outdoor/720p/left.jpg data/site1\_outdoor/720p/right.jpg out.jpg -{}-version 0 -{}-runs 5} \\
     Run V4 (GPU, 4K) & \texttt{./stitch data/site1\_outdoor/4k/left.jpg data/site1\_outdoor/4k/right.jpg out.jpg -{}-version 4 -{}-runs 5} \\
     Profile timeline (\texttt{nsys}) & \texttt{nsys profile -{}-sample=none -{}-stats=true -o v4\_4k ./stitch data/site1\_outdoor/4k/left.jpg data/site1\_outdoor/4k/right.jpg out.jpg -{}-version 4 -{}-runs 5} \\
-    Check occupancy (\texttt{ncu}) & \texttt{sudo ncu -{}-section Occupancy ./stitch data/site1\_outdoor/4k/left.jpg data/site1\_outdoor/4k/right.jpg /tmp/out.jpg -{}-version 4 -{}-runs 1} \\
+    Check occupancy (\texttt{ncu}) & \texttt{ncu -{}-section Occupancy ./stitch data/site1\_outdoor/4k/left.jpg data/site1\_outdoor/4k/right.jpg /tmp/out.jpg -{}-version 4 -{}-runs 1} \\
     \bottomrule
   \end{tabularx}
 \end{table}
@@ -1490,19 +1490,17 @@ Figure~\ref{fig:v3_scaling} compares Host--Device transfer time and total runtim
 
 \section{Multi-Stream Overlap Design}
 
-Querying \texttt{cudaDeviceProp} confirms that our NVIDIA GeForce GTX 1650 Ti (Compute Capability 7.5, 16 SMs) provides \textbf{\texttt{asyncEngineCount = 3}} copy engines and supports both \textbf{Device Overlap} and \textbf{Concurrent Kernels}.
-
 \textbf{Version 4 (V4)} (\texttt{src/v4/}) builds on V2's optimized kernels and V3's direct pinned memory by creating \textbf{4 CUDA streams} (\texttt{cudaStreamCreate}) and using \texttt{cudaMemcpyAsync} to overlap PCIe DMA transfers with GPU kernel execution in two independent phases (Figure~\ref{fig:v4_stream_diagram}):
 
 \begin{enumerate}[leftmargin=1.8em]
-  \item \textbf{Phase 1 --- Dual-Stream Left/Right Overlap (\texttt{streams[0]} \& \texttt{streams[1]}):}
-  Separate per-stream device scratch buffers (\texttt{d\_score\_map\_left/right}, \texttt{d\_kp\_left/right}, \texttt{d\_num\_cand\_left/right}) allow Left and Right branches to execute concurrently without data races. Stream~0 queues the Left branch (\texttt{H2D Left} $\to$ Stage~1 $\to$ Stage~2 FAST-9/NMS) while Stream~1 queues the Right branch (\texttt{H2D Right} $\to$ Stage~1 $\to$ Stage~2 FAST-9/NMS), overlapping Right's 24.9 MB PCIe transfer directly with Left's GPU kernel execution.
+  \item \textbf{Phase 1 --- Streaming Left/Right Overlap (\texttt{streams[0]} \& \texttt{streams[1]}):}
+  Separate per-stream device scratch buffers (\texttt{d\_score\_map\_left/right}, \texttt{d\_kp\_left/right}, \texttt{d\_num\_cand\_left/right}) allow Left and Right branches to execute concurrently without data races. Stream~0 queues the Left branch (\texttt{H2D Left} $\to$ Stage~1 $\to$ Stage~2 FAST-9/NMS) while Stream~1 queues the Right branch (\texttt{H2D Right} $\to$ Stage~1 $\to$ Stage~2 FAST-9/NMS).
 
   \item \textbf{Phase 2 --- Shared Feature Stages (Stages 2b--5):}
   After synchronizing \texttt{streams[0]} and \texttt{streams[1]}, Top-$K$ sorting, orientation, BRIEF description, matching, and RANSAC run cleanly to produce the homography matrix $H$.
 
   \item \textbf{Phase 3 --- 4-Stream Chunked Stage~6 Warping + Async D2H Overlap (\texttt{streams[0..3]}):}
-  The output panorama height $H_o$ is partitioned into \textbf{4 horizontal row strips}. For each strip $i \in \{0,1,2,3\}$, \texttt{streams[i]} launches \texttt{v4::warpAndBlendRange} over \texttt{[row\_start, row\_end)} and immediately queues \texttt{cudaMemcpyAsync} (D2H) for that strip into the pre-allocated pinned output \texttt{Image}. As soon as strip~0 finishes warping, its $\sim$17.3 MB D2H copy runs concurrently over PCIe while strips~1--3 are still warping on the SMs.
+  The output panorama height $H_o$ is partitioned into \textbf{4 horizontal row strips}. For each strip $i \in \{0,1,2,3\}$, \texttt{streams[i]} launches \texttt{v4::warpAndBlendRange} over \texttt{[row\_start, row\_end)} and immediately queues \texttt{cudaMemcpyAsync} (D2H) for that strip into the pre-allocated pinned output \texttt{Image}.
 \end{enumerate}
 
 \begin{figure}[H]
