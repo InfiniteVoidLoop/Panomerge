@@ -1491,11 +1491,11 @@ Figure~\ref{fig:v3_scaling} compares Host--Device transfer time and total runtim
 
 Querying \texttt{cudaDeviceProp} confirms that our NVIDIA GeForce GTX 1650 Ti (Compute Capability 7.5, 16 SMs) provides \textbf{\texttt{asyncEngineCount = 3}} copy engines and supports both \textbf{Device Overlap} and \textbf{Concurrent Kernels}.
 
-\textbf{Version 4 (V4)} (\texttt{src/v4/}) builds on V2's optimized kernels and V3's direct pinned memory by creating \textbf{4 non-blocking CUDA streams} (\texttt{cudaStreamCreateWithFlags(..., cudaStreamNonBlocking)}) and using \texttt{cudaMemcpyAsync} to overlap PCIe DMA transfers with GPU kernel execution in two independent phases (Figure~\ref{fig:v4_stream_diagram}):
+\textbf{Version 4 (V4)} (\texttt{src/v4/}) builds on V2's optimized kernels and V3's direct pinned memory by creating \textbf{4 CUDA streams} (\texttt{cudaStreamCreate}) and using \texttt{cudaMemcpyAsync} to overlap PCIe DMA transfers with GPU kernel execution in two independent phases (Figure~\ref{fig:v4_stream_diagram}):
 
 \begin{enumerate}[leftmargin=1.8em]
-  \item \textbf{Phase 1 --- Breadth-First Dual-Stream Left/Right Overlap (\texttt{streams[0]} \& \texttt{streams[1]}):}
-  Separate per-stream device scratch buffers (\texttt{d\_score\_map\_left/right}, \texttt{d\_kp\_left/right}, \texttt{d\_num\_cand\_left/right}) allow Left and Right branches to execute concurrently without data races. We submit operations in \textbf{breadth-first order} (\texttt{H2D Left} + Stage~1 Left on \texttt{streams[0]}, then \texttt{H2D Right} + Stage~1 Right on \texttt{streams[1]}, then Stage~2 FAST-9/NMS on \texttt{streams[0]} and \texttt{streams[1]}). Breadth-first submission avoids a false Copy-Engine dependency behind Stream~0's Stage~2 D2H candidate-count copy, ensuring \texttt{H2D Right} (24.9 MB) runs immediately in parallel with Left's \texttt{v4::preprocessKernel}.
+  \item \textbf{Phase 1 --- Dual-Stream Left/Right Overlap (\texttt{streams[0]} \& \texttt{streams[1]}):}
+  Separate per-stream device scratch buffers (\texttt{d\_score\_map\_left/right}, \texttt{d\_kp\_left/right}, \texttt{d\_num\_cand\_left/right}) allow Left and Right branches to execute concurrently without data races. Stream~0 queues the Left branch (\texttt{H2D Left} $\to$ Stage~1 $\to$ Stage~2 FAST-9/NMS) while Stream~1 queues the Right branch (\texttt{H2D Right} $\to$ Stage~1 $\to$ Stage~2 FAST-9/NMS), overlapping Right's 24.9 MB PCIe transfer directly with Left's GPU kernel execution.
 
   \item \textbf{Phase 2 --- Shared Feature Stages (Stages 2b--5):}
   After synchronizing \texttt{streams[0]} and \texttt{streams[1]}, Top-$K$ sorting, orientation, BRIEF description, matching, and RANSAC run cleanly to produce the homography matrix $H$.
@@ -1563,7 +1563,7 @@ Table~\ref{tab:v4_changes} summarizes the implementation additions in \texttt{sr
     Stage 1 Preprocess & \texttt{preprocessing.cu} & Adds \texttt{cudaStream\_t stream} parameter to \texttt{v4::preprocessing}. \\
     Stage 2 FAST-9 & \texttt{fast\_9.cu} & Splits into async \texttt{detectCandidatesAsync(..., stream)} + \texttt{finalizeKeypoints}. \\
     Stage 6 Warp/Blend & \texttt{warp\_blend.cu} & Adds row-range \texttt{[row\_start, row\_end)} and \texttt{stream} to \texttt{v4::warpAndBlendRange}. \\
-    Orchestrator & \texttt{v4\_optimized.cu} & Creates 4 non-blocking streams, per-stream scratch buffers, breadth-first Phase~1 submission, pre-allocated pinned output, and event-based overlapped timing. \\
+    Orchestrator & \texttt{v4\_optimized.cu} & Creates 4 streams (\texttt{cudaStreamCreate}), per-stream scratch buffers, pre-allocated pinned output, and event-based overlapped timing. \\
     \bottomrule
   \end{tabularx}
 \end{table}
@@ -1572,7 +1572,7 @@ Table~\ref{tab:v4_changes} summarizes the implementation additions in \texttt{sr
 
 Because multi-stream execution overlaps GPU kernels and PCIe transfers concurrently rather than shrinking individual stages, the true measure of V4 is \textbf{end-to-end wall-clock pipeline runtime}. In a controlled back-to-back 4K run (\texttt{site1\_outdoor/4k}, \texttt{-{}-runs 5}), V4 lowers total end-to-end runtime by \textbf{1.28$\times$} from \textbf{25.396 ms} (V3) down to \textbf{19.877 ms} (min \textbf{22.041 $\to$ 17.863 ms}).
 
-Figure~\ref{fig:v4_b2b_chart} and Table~\ref{tab:v4_all_sites} compare V4 strictly against V3 across resolutions and across all six datasets (\texttt{-{}-runs 5}). With breadth-first non-blocking streams, V4 boosts overall end-to-end speed on \textbf{all 6 datasets} (\textbf{1.10$\times$ to 1.40$\times$} faster than V3), reaching \textbf{19.370 ms} (\textbf{51.6 FPS}) at 4K, \textbf{6.406 ms} (\textbf{156 FPS}) at 1080p, and \textbf{2.338 ms} (\textbf{427 FPS}) on \texttt{site3\_indoor/720p}.
+Figure~\ref{fig:v4_b2b_chart} and Table~\ref{tab:v4_all_sites} compare V4 strictly against V3 across resolutions and across all six datasets (\texttt{-{}-runs 5}). Using 4 CUDA streams, V4 boosts overall end-to-end speed on \textbf{all 6 datasets} (\textbf{1.10$\times$ to 1.40$\times$} faster than V3), reaching \textbf{19.370 ms} (\textbf{51.6 FPS}) at 4K, \textbf{6.406 ms} (\textbf{156 FPS}) at 1080p, and \textbf{2.338 ms} (\textbf{427 FPS}) on \texttt{site3\_indoor/720p}.
 
 \begin{figure}[H]
   \centering
@@ -1709,12 +1709,12 @@ Table~\ref{tab:final_summary} summarizes the complete measure--optimize--verify 
     \textbf{V1} & Basic CUDA GPU port (all 6 stages + \texttt{cuRAND}) & 49.177 & 34.86$\times$ & 34.86$\times$ \\
     \textbf{V2} & Kernel optimizations (Stage~1 fusion/shared/const, Stage~2 shared tile) & 35.596 & 1.38$\times$ & 48.16$\times$ \\
     \textbf{V3} & Direct pinned host memory (\texttt{cudaMallocHost}, 2.77$\times$ faster PCIe copies) & 24.269 & 1.47$\times$ & 70.64$\times$ \\
-    \textbf{V4} & Multi-stream overlap (breadth-first dual-stream L/R + 4-strip Stage~6/D2H) & \textbf{19.370} & \textbf{1.25$\times$} & \textbf{88.50$\times$} \\
+    \textbf{V4} & Multi-stream overlap (dual-stream L/R + 4-strip Stage~6/D2H) & \textbf{19.370} & \textbf{1.25$\times$} & \textbf{88.50$\times$} \\
     \bottomrule
   \end{tabularx}
 \end{table}
 
-Starting from a single-threaded CPU baseline taking \textbf{1.71 seconds} per 4K image pair, our incremental CUDA engineering---moving all six stages to GPU (V1), optimizing pixel-level kernels with fusion, shared memory, and constant memory (V2), accelerating PCIe transfers with direct pinned memory (V3), and overlapping Copy Engine and Compute Engine execution with non-blocking CUDA streams for an overall throughput boost (V4)---reduced 4K stitching to \textbf{19.370 ms} (\textbf{18.221 ms} min, \textbf{88.50$\times$} over V0 and \textbf{16.29$\times$} over OpenCV), 1080p to \textbf{6.406 ms} (\textbf{77.25$\times$} over V0), and 720p down to \textbf{2.338--4.764 ms}.
+Starting from a single-threaded CPU baseline taking \textbf{1.71 seconds} per 4K image pair, our incremental CUDA engineering---moving all six stages to GPU (V1), optimizing pixel-level kernels with fusion, shared memory, and constant memory (V2), accelerating PCIe transfers with direct pinned memory (V3), and overlapping Copy Engine and Compute Engine execution with CUDA streams for an overall throughput boost (V4)---reduced 4K stitching to \textbf{19.370 ms} (\textbf{18.221 ms} min, \textbf{88.50$\times$} over V0 and \textbf{16.29$\times$} over OpenCV), 1080p to \textbf{6.406 ms} (\textbf{77.25$\times$} over V0), and 720p down to \textbf{2.338--4.764 ms}.
 
 \subsection*{References and AI Tool Declaration}
 \begin{itemize}[leftmargin=1.8em, itemsep=1pt]
