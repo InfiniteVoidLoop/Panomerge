@@ -443,21 +443,22 @@ The pipeline is evaluated on four self-captured scenes (three standard scenes pl
   \end{tabularx}
 \end{table}
 
-Table~\ref{tab:sample_cmds} lists the commands used to build the binary, run benchmarks across versions V0--V4, and collect Nsight Systems (\texttt{nsys}) profiles.
+Table~\ref{tab:sample_cmds} lists the commands used to run benchmarks across versions V0--V4 and collect Nsight Systems (\texttt{nsys}) and Nsight Compute (\texttt{ncu}) profiles.
 
 \begin{table}[H]
   \centering
-  \caption{Sample build, benchmark, and profiling commands.}
+  \caption{Sample benchmark and profiling commands.}
   \label{tab:sample_cmds}
   \footnotesize
-  \begin{tabularx}{\textwidth}{@{} >{\raggedright\arraybackslash}p{2.8cm} >{\raggedright\arraybackslash}X @{}}
+  \begin{tabularx}{\textwidth}{@{} >{\raggedright\arraybackslash}p{3.0cm} >{\raggedright\arraybackslash}X @{}}
     \toprule
     \textbf{Task} & \textbf{Command} \\
     \midrule
     General CLI syntax & \texttt{./stitch <left> <right> <output> -{}-version <0|1|2|3|4> -{}-runs <N>} \\
     Run V0 (CPU, 720p) & \texttt{./stitch data/site1\_outdoor/720p/left.jpg data/site1\_outdoor/720p/right.jpg out.jpg -{}-version 0 -{}-runs 5} \\
     Run V4 (GPU, 4K) & \texttt{./stitch data/site1\_outdoor/4k/left.jpg data/site1\_outdoor/4k/right.jpg out.jpg -{}-version 4 -{}-runs 5} \\
-    Profile with \texttt{nsys} & \texttt{nsys profile -{}-sample=none -{}-stats=true -o v4\_4k ./stitch data/site1\_outdoor/4k/left.jpg data/site1\_outdoor/4k/right.jpg out.jpg -{}-version 4 -{}-runs 5} \\
+    Profile timeline (\texttt{nsys}) & \texttt{nsys profile -{}-sample=none -{}-stats=true -o v4\_4k ./stitch data/site1\_outdoor/4k/left.jpg data/site1\_outdoor/4k/right.jpg out.jpg -{}-version 4 -{}-runs 5} \\
+    Check occupancy (\texttt{ncu}) & \texttt{sudo ncu -{}-section Occupancy ./stitch data/site1\_outdoor/4k/left.jpg data/site1\_outdoor/4k/right.jpg /tmp/out.jpg -{}-version 4 -{}-runs 1} \\
     \bottomrule
   \end{tabularx}
 \end{table}
