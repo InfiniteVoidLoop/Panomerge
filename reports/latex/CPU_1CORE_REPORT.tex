@@ -1567,11 +1567,9 @@ Table~\ref{tab:v4_changes} summarizes the implementation additions in \texttt{sr
   \end{tabularx}
 \end{table}
 
-\section{Results and Verification (V3 vs V4)}
+\section{Results and Comparison}
 
-Because multi-stream execution overlaps GPU kernels and PCIe transfers concurrently rather than shrinking individual stages, the true measure of V4 is \textbf{end-to-end wall-clock pipeline runtime}. In a controlled back-to-back 4K run (\texttt{site1\_outdoor/4k}, \texttt{-{}-runs 5}), V4 lowers total end-to-end runtime by \textbf{1.28$\times$} from \textbf{25.396 ms} (V3) down to \textbf{19.877 ms} (min \textbf{22.041 $\to$ 17.863 ms}).
-
-Figure~\ref{fig:v4_b2b_chart} and Table~\ref{tab:v4_all_sites} compare V4 strictly against V3 across resolutions and across all six datasets (\texttt{-{}-runs 5}). Using 4 CUDA streams, V4 boosts overall end-to-end speed on \textbf{all 6 datasets} (\textbf{1.10$\times$ to 1.40$\times$} faster than V3), reaching \textbf{19.370 ms} (\textbf{51.6 FPS}) at 4K, \textbf{6.406 ms} (\textbf{156 FPS}) at 1080p, and \textbf{2.338 ms} (\textbf{427 FPS}) on \texttt{site3\_indoor/720p}.
+Figure~\ref{fig:v4_b2b_chart} and Table~\ref{tab:v4_all_sites} compare end-to-end runtime between V3 and V4 (\texttt{-{}-runs 5}). Overlapping memory transfers with kernel execution speeds up all six datasets (\textbf{1.10$\times$ to 1.40$\times$} over V3), reaching \textbf{19.370 ms} at 4K, \textbf{6.406 ms} at 1080p, and \textbf{2.338 ms} on \texttt{site3\_indoor/720p}.
 
 \begin{figure}[H]
   \centering
@@ -1599,7 +1597,7 @@ Figure~\ref{fig:v4_b2b_chart} and Table~\ref{tab:v4_all_sites} compare V4 strict
       \legend{V3 (Serial Pinned), V4 (Multi-Stream Overlap)}
     \end{axis}
   \end{tikzpicture}
-  \caption{End-to-end runtime scaling on \texttt{site1\_outdoor} (V3 vs V4, \texttt{-{}-runs 5}). Overlapping Copy Engine and Compute Engine work boosts overall pipeline speed by \textbf{1.10$\times$} at 720p, \textbf{1.37$\times$} at 1080p, and \textbf{1.25$\times$} at 4K (down to \textbf{19.37 ms}).}
+  \caption{End-to-end runtime on \texttt{site1\_outdoor} (V3 vs V4, \texttt{-{}-runs 5}).}
   \label{fig:v4_b2b_chart}
 \end{figure}
 
@@ -1623,47 +1621,18 @@ Figure~\ref{fig:v4_b2b_chart} and Table~\ref{tab:v4_all_sites} compare V4 strict
   \end{tabular}
 \end{table}
 
-\section{Profiling (\texttt{nsys}) and Final Comparison vs OpenCV}
-
-Table~\ref{tab:v4_nsys} summarizes V4's 4K \texttt{nsys} telemetry across 6 iterations. Notice that raw GPU memory copies still total \textbf{67.608 ms} (\textbf{11.268 ms/run}) and raw GPU kernels total \textbf{66.954 ms} (\textbf{11.159 ms/run})---confirming that streaming does not reduce raw transfer time, but running them concurrently compresses end-to-end wall time below their 22.43 ms serial sum down to \textbf{19.370 ms}. Here \texttt{v4::warpBlendKernel} executes \textbf{24 instances} ($6 \text{ runs} \times 4 \text{ strips}$) and \texttt{cudaMemcpy D2H} executes \textbf{54 instances} with a maximum chunk size of \textbf{17.28 MB} ($1/4$ of the output panorama).
-
-\begin{table}[H]
-  \centering
-  \caption{Nsight Systems (\texttt{nsys}) GPU kernel and memory copy summary for V4 at 4K (6 iterations).}
-  \label{tab:v4_nsys}
-  \scriptsize
-  \setlength{\tabcolsep}{4pt}
-  \begin{tabular}{@{} l c r r r @{}}
-    \toprule
-    \textbf{GPU Kernel / Operation} & \textbf{Calls} & \textbf{Total (ms)} & \textbf{Avg / Call (ms)} & \textbf{Share} \\
-    \midrule
-    \texttt{v4::fastCornerKernel} (Stage 2, dual-stream) & 12 & 20.579 & 1.715 & 30.7\% of kernels \\
-    \texttt{v4::preprocessKernel} (Stage 1, dual-stream) & 12 & 16.063 & 1.339 & 24.0\% of kernels \\
-    \texttt{v4::warpBlendKernel} (Stage 6, 4 strips/run) & \textbf{24} & 11.992 & 0.500 & 17.9\% of kernels \\
-    \texttt{v4::nmsKernel} (Stage 2, dual-stream) & 12 & 8.654 & 0.721 & 12.9\% of kernels \\
-    All other kernels (Stages 2--5 combined) & 126 & 9.666 & --- & 14.4\% of kernels \\
-    \midrule
-    \textbf{Total GPU Kernel Execution} & \textbf{186} & \textbf{66.954} & \textbf{11.159 / run} & \textbf{49.8\%} of GPU work \\
-    \midrule
-    \texttt{cudaMemcpy} D2H (410.8 MB, 4 strips/run) & \textbf{54} & 40.524 & 6.754 / run & 59.9\% of copies \\
-    \texttt{cudaMemcpy} H2D (298.6 MB, dual-stream) & 30 & 27.072 & 4.512 / run & 40.0\% of copies \\
-    \textbf{Total GPU Memory Copies} & \textbf{84} & \textbf{67.608} & \textbf{11.268 / run} & \textbf{50.2\%} of GPU work \\
-    \bottomrule
-  \end{tabular}
-\end{table}
-
-Figure~\ref{fig:nsys_v4_timeline} verifies real hardware concurrency directly on the GTX 1650 Ti timeline. In \textbf{Phase~1} (\texttt{+792 ms}--\texttt{+794 ms}), \texttt{Memcpy HtoD} for the Right image (Stream~14, teal) executes in parallel with \texttt{v4::preprocessKernel} for the Left image (Stream~13, blue), while the two \texttt{HtoD} transfers themselves serialize on the H2D engine as expected (1 transfer per direction at a time). In \textbf{Phase~3} (\texttt{+806 ms}--\texttt{+808 ms}), \texttt{v4::warpBlendKernel} on Streams~14--16 (blue) executes completely hidden behind the concurrent \texttt{Memcpy DtoH} strips on Streams~13--14 (purple). Note also that within a single image pair, H2D and D2H cannot overlap with each other because Stage~5 RANSAC requires features from both images before Stage~6 can compute output bounds or warp pixels.
+Figure~\ref{fig:nsys_v4_timeline} shows a single 4K iteration in \texttt{nsys-ui}, confirming that Right \texttt{HtoD} overlaps with Left preprocessing in Phase~1 and \texttt{warpBlendKernel} strips overlap with \texttt{DtoH} copies in Phase~3.
 
 \begin{figure}[H]
   \centering
   \setlength{\fboxsep}{0pt}
   \setlength{\fboxrule}{0.5pt}
   \fcolorbox{gray!50}{white}{\includegraphics[width=0.99\textwidth]{img/nsys_v4_4k.png}}
-  \caption{Nsight Systems (\texttt{nsys-ui}) GPU hardware timeline zoomed into one 4K iteration of V4. Phase~1 (\texttt{+792}--\texttt{+794 ms}) overlaps Right \texttt{HtoD} (Stream~14) concurrently with Left \texttt{v4::preprocessKernel} (Stream~13); Phase~3 (\texttt{+806}--\texttt{+808 ms}) overlaps \texttt{v4::warpBlendKernel} (Streams~14--16) concurrently with \texttt{DtoH} panorama strips (Streams~13--14).}
+  \caption{Nsight Systems (\texttt{nsys-ui}) timeline of one 4K iteration in V4 showing Copy--Kernel overlap in Phase~1 and Phase~3.}
   \label{fig:nsys_v4_timeline}
 \end{figure}
 
-Finally, Table~\ref{tab:final_vs_opencv} benchmarks our completed \textbf{Version 4} against both our \textbf{V0 (Sequential CPU Baseline)} and the external \textbf{OpenCV} reference across all six datasets. V4 achieves \textbf{50.54$\times$ to 97.14$\times$ speedup over V0} and \textbf{16.29$\times$ to 65.88$\times$ speedup over OpenCV} (reaching \textbf{51+ FPS at 4K} and \textbf{156+ FPS at 1080p}).
+Finally, Table~\ref{tab:final_vs_opencv} compares our final \textbf{Version 4} against \textbf{V0 (Sequential CPU Baseline)} and \textbf{OpenCV} across all six datasets, achieving \textbf{50.54$\times$ to 97.14$\times$ speedup over V0} and \textbf{16.29$\times$ to 65.88$\times$ speedup over OpenCV}.
 
 \begin{table}[H]
   \centering
