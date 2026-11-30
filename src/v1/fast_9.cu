@@ -61,19 +61,15 @@ __global__ void fastCornerKernel(const uint8_t* gray, float* score_map, int widt
         return;
     }
 
-    int ring[16];
-#pragma unroll
-    for (int k = 0; k < 16; ++k) {
-        ring[k] = gray[(x + offsets[k][0]) * width + (y + offsets[k][1])];
-    }
-
     int brighter_count = 0;
     int darker_count = 0;
     bool is_corner = false;
 
-#pragma unroll
     for (int k = 0; k < 16 + 8; ++k) {
-        int neighbor_val = ring[(k < 16) ? k : (k - 16)];
+        int idx = k % 16;
+        int nx = x + offsets[idx][0];
+        int ny = y + offsets[idx][1];
+        int neighbor_val = gray[nx * width + ny];
 
         if (neighbor_val > high_thresh) {
             brighter_count++;
@@ -98,9 +94,11 @@ __global__ void fastCornerKernel(const uint8_t* gray, float* score_map, int widt
     }
 
     float score = 0.0f;
-#pragma unroll
     for (int k = 0; k < 16; ++k) {
-        score += abs(ring[k] - center_val);
+        int nx = x + offsets[k][0];
+        int ny = y + offsets[k][1];
+        int neighbor_val = gray[nx * width + ny];
+        score += abs(neighbor_val - center_val);
     }
     score_map[x * width + y] = score;
 }

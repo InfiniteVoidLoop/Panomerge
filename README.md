@@ -48,7 +48,8 @@ sudo apt-get update && sudo apt-get install -y build-essential pkg-config libope
 ## 4. Compilation
 
 ```bash
-make clean && make -j$(nproc)
+make clean
+make
 ```
 *(Default target is `sm_75`. To compile for another GPU architecture, e.g. `sm_86`: `make CUDA_ARCH="-gencode arch=compute_86,code=sm_86"`.)*
 
@@ -69,9 +70,9 @@ make clean && make -j$(nproc)
 # Run V4 Multi-Stream CUDA on 4K (1 warm-up + 5 timed runs)
 ./stitch data/site1_outdoor/4k/left.jpg data/site1_outdoor/4k/right.jpg data/outputs/site1_outdoor/4k --version 4 --runs 5
 
-# Optional: Profile timeline (nsys) and kernel occupancy (ncu)
-nsys profile --sample=none --stats=true -o v4_4k ./stitch data/site1_outdoor/4k/left.jpg data/site1_outdoor/4k/right.jpg /tmp/out.jpg --version 4 --runs 5
-sudo ncu --section Occupancy ./stitch data/site1_outdoor/4k/left.jpg data/site1_outdoor/4k/right.jpg /tmp/out.jpg --version 4 --runs 1
+# Optional: Profile with Nsight Systems (nsys) and Nsight Compute (ncu)
+nsys profile --stats=true ./stitch data/site1_outdoor/4k/left.jpg data/site1_outdoor/4k/right.jpg data/outputs/site1_outdoor/4k --version 4 --runs 5
+sudo ncu --section Occupancy ./stitch data/site1_outdoor/4k/left.jpg data/site1_outdoor/4k/right.jpg data/outputs/site1_outdoor/4k --version 4 --runs 1
 ```
 
 ---
