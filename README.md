@@ -13,13 +13,13 @@
 
 All five versions implement the same 6-stage stitching pipeline (Grayscale + $5\times 5$ Box Blur $\to$ FAST-9 + NMS + Orientation $\to$ 256-bit Rotated BRIEF $\to$ Hamming + Ratio Test $\to$ 2000-trial RANSAC DLT $\to$ Inverse Warping & Feather Blending):
 
-| Version | Directory | Description | 4K Avg Time |
-| :---: | :--- | :--- | :---: |
-| `V0` | `src/v0/` | Single-threaded C++17 CPU sequential baseline | `1697.2 ms` |
-| `V1` | `src/v1/` | Basic CUDA GPU port (all 6 stages on GPU + `cuRAND`) | `39.0 ms` |
-| `V2` | `src/v2/` | Stage 1 kernel optimization (RGB->Gray + blur fusion, shared halo tile, constant memory) | `36.2 ms` |
-| `V3` | `src/v3/` | Direct pinned host memory (`cudaMallocHost`) for fast PCIe DMA | `20.6 ms` |
-| `V4` | `src/v4/` | Multi-stream overlap (4 CUDA streams overlapping H2D/D2H transfers with kernels) | **`18.9 ms`** |
+| Version | Directory | Description |
+| :---: | :--- | :--- |
+| `V0` | `src/v0/` | Single-threaded C++17 CPU sequential baseline |
+| `V1` | `src/v1/` | Basic CUDA GPU port (all 6 stages on GPU + `cuRAND`) |
+| `V2` | `src/v2/` | Stage 1 kernel optimization (RGB->Gray + blur fusion, shared halo tile, constant memory) |
+| `V3` | `src/v3/` | Direct pinned host memory (`cudaMallocHost`) for fast PCIe DMA |
+| `V4` | `src/v4/` | Multi-stream overlap (4 CUDA streams overlapping H2D/D2H transfers with kernels) |
 
 ---
 
@@ -89,6 +89,6 @@ sudo ncu --section Occupancy ./stitch data/site1_outdoor/4k/left.jpg data/site1_
    Async Engine Count   : 3 copy engine(s) | Device Overlap: Yes | Concurrent Kernels: Yes
    ===========================================================================
    ...
-   Total Pipeline Time          |       18.861 |       14.715 |       100.00%
+   Total Pipeline Time          |       16.064 |       15.547 |       100.00%
    ```
 2. **Saved Panorama Images:** Writes both the stitched custom panorama (`output_v<N>.jpg`) and the OpenCV reference panorama (`output_opencv.jpg`) to the specified output path.
