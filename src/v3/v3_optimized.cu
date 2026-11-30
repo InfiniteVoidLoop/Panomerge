@@ -14,10 +14,10 @@
 #include "common.h"
 #include "cuda_utils.cuh"
 #include "v1/brief.cuh"
+#include "v1/fast_9.cuh"
 #include "v1/homography.cuh"
 #include "v1/matching.cuh"
 #include "v1/warp_blend.cuh"
-#include "v2/fast_9.cuh"
 #include "v2/preprocessing.cuh"
 #include "versions.h"
 
@@ -119,11 +119,11 @@ Image run_v3_optimized(const Image& left, const Image& right, const ConfigParams
     gpu_timer.Stop();
     timing.preprocess_ms = gpu_timer.Elapsed();
 
-    // Stage 2 (GPU): Shared-Tile FAST-9 + Early Rejection + NMS + Top-K + Orientation (from V2)
+    // Stage 2 (GPU): FAST-9 + NMS + Top-K + Orientation (shared with V1)
     gpu_timer.Start();
-    int num_kp_left = v2::keypointDetection(d_blur_left, d_score_map, d_kp_left, d_num_candidates,
+    int num_kp_left = v1::keypointDetection(d_blur_left, d_score_map, d_kp_left, d_num_candidates,
                                             max_candidates, left.width, left.height, params);
-    int num_kp_right = v2::keypointDetection(d_blur_right, d_score_map, d_kp_right, d_num_candidates,
+    int num_kp_right = v1::keypointDetection(d_blur_right, d_score_map, d_kp_right, d_num_candidates,
                                              max_candidates, right.width, right.height, params);
     gpu_timer.Stop();
     timing.keypoints_ms = gpu_timer.Elapsed();

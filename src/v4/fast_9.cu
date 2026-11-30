@@ -20,27 +20,8 @@ using namespace std;
 
 namespace v4 {
 
-// Block (16, 16) + radius 3 halo => 22x22 shared grayscale tile
 __global__ void fastCornerKernel(const uint8_t* gray, float* score_map, int width, int height,
                                  int threshold) {
-    __shared__ uint8_t s_gray[22][22];
-
-    const int tile_w = 22;
-    const int tile_size = 22 * 22;
-    int tile_row0 = blockIdx.y * blockDim.y - 3;
-    int tile_col0 = blockIdx.x * blockDim.x - 3;
-    int tid = threadIdx.y * blockDim.x + threadIdx.x;
-    int num_threads = blockDim.x * blockDim.y;
-
-    for (int i = tid; i < tile_size; i += num_threads) {
-        int ty = i / tile_w;
-        int tx = i % tile_w;
-        int gx = min(max(tile_row0 + ty, 0), height - 1);
-        int gy = min(max(tile_col0 + tx, 0), width - 1);
-        s_gray[ty][tx] = gray[gx * width + gy];
-    }
-    __syncthreads();
-
     int y = blockIdx.x * blockDim.x + threadIdx.x;
     int x = blockIdx.y * blockDim.y + threadIdx.y;
     if (x >= height || y >= width) {
@@ -56,10 +37,7 @@ __global__ void fastCornerKernel(const uint8_t* gray, float* score_map, int widt
                                 {2, 2},  {3, 1},   {3, 0},   {3, -1}, {2, -2}, {1, -3},
                                 {0, -3}, {-1, -3}, {-2, -2}, {-3, -1}};
 
-    int sx = threadIdx.y + 3;
-    int sy = threadIdx.x + 3;
-
-    int center_val = s_gray[sx][sy];
+    int center_val = gray[x * width + y];
     int high_thresh = center_val + threshold;
     int low_thresh = center_val - threshold;
 
@@ -68,8 +46,10 @@ __global__ void fastCornerKernel(const uint8_t* gray, float* score_map, int widt
     bool is_corner = false;
 
     for (int k = 0; k < 16 + 8; ++k) {
-        int idx = (k < 16) ? k : (k - 16);
-        int neighbor_val = s_gray[sx + offsets[idx][0]][sy + offsets[idx][1]];
+        int idx = k % 16;
+        int nx = x + offsets[idx][0];
+        int ny = y + offsets[idx][1];
+        int neighbor_val = gray[nx * width + ny];
 
         if (neighbor_val > high_thresh) {
             brighter_count++;
@@ -95,7 +75,9 @@ __global__ void fastCornerKernel(const uint8_t* gray, float* score_map, int widt
 
     float score = 0.0f;
     for (int k = 0; k < 16; ++k) {
-        int neighbor_val = s_gray[sx + offsets[k][0]][sy + offsets[k][1]];
+        int nx = x + offsets[k][0];
+        int ny = y + offsets[k][1];
+        int neighbor_val = gray[nx * width + ny];
         score += abs(neighbor_val - center_val);
     }
     score_map[x * width + y] = score;
