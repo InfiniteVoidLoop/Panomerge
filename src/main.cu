@@ -177,12 +177,6 @@ int main(int argc, char** argv) {
         avg_time.homography_ms += t.homography_ms / runs;
         avg_time.warping_ms += t.warping_ms / runs;
         avg_time.transfer_ms += t.transfer_ms / runs;
-        if (t.wall_total_ms >= 0.0) {
-            if (avg_time.wall_total_ms < 0.0) {
-                avg_time.wall_total_ms = 0.0;
-            }
-            avg_time.wall_total_ms += t.wall_total_ms / runs;
-        }
 
         min_time.preprocess_ms = min(min_time.preprocess_ms, t.preprocess_ms);
         min_time.keypoints_ms = min(min_time.keypoints_ms, t.keypoints_ms);
@@ -206,13 +200,18 @@ int main(int argc, char** argv) {
     double total_avg = avg_time.total_ms();
     auto pct = [&](double ms) { return (total_avg > 0.0) ? (ms / total_avg * 100.0) : 0.0; };
 
+    const char* s1_label = (version == 4) ? "Phase 1: H2D + S1 + S2a" : "Stage 1: Preprocessing";
+    const char* s2_label = (version == 4) ? "Stage 2b: Top-K & Angle" : "Stage 2: Keypoint Detection";
+    const char* s6_label = (version == 4) ? "Phase 3: S6 Warp + D2H" : "Stage 6: Warping & Blending";
+    const char* tr_label = (version == 4) ? "Host-Device Transfer (H)" : "Host-Device Transfer";
+
     printf("\n---------------------------------------------------------------------------\n");
     printf("%-28s | %12s | %12s | %14s\n", "Pipeline Stage", "Avg (ms)", "Min (ms)",
            "Percentage (%)");
     printf("---------------------------------------------------------------------------\n");
-    printf("%-28s | %12.3f | %12.3f | %13.2f%%\n", "Stage 1: Preprocessing", avg_time.preprocess_ms,
+    printf("%-28s | %12.3f | %12.3f | %13.2f%%\n", s1_label, avg_time.preprocess_ms,
            min_time.preprocess_ms, pct(avg_time.preprocess_ms));
-    printf("%-28s | %12.3f | %12.3f | %13.2f%%\n", "Stage 2: Keypoint Detection",
+    printf("%-28s | %12.3f | %12.3f | %13.2f%%\n", s2_label,
            avg_time.keypoints_ms, min_time.keypoints_ms, pct(avg_time.keypoints_ms));
     printf("%-28s | %12.3f | %12.3f | %13.2f%%\n", "Stage 3: BRIEF Description",
            avg_time.descriptors_ms, min_time.descriptors_ms, pct(avg_time.descriptors_ms));
@@ -220,10 +219,10 @@ int main(int argc, char** argv) {
            min_time.matching_ms, pct(avg_time.matching_ms));
     printf("%-28s | %12.3f | %12.3f | %13.2f%%\n", "Stage 5: Homography (RANSAC)",
            avg_time.homography_ms, min_time.homography_ms, pct(avg_time.homography_ms));
-    printf("%-28s | %12.3f | %12.3f | %13.2f%%\n", "Stage 6: Warping & Blending",
+    printf("%-28s | %12.3f | %12.3f | %13.2f%%\n", s6_label,
            avg_time.warping_ms, min_time.warping_ms, pct(avg_time.warping_ms));
     if (version > 0) {
-        printf("%-28s | %12.3f | %12.3f | %13.2f%%\n", "Host-Device Transfer", avg_time.transfer_ms,
+        printf("%-28s | %12.3f | %12.3f | %13.2f%%\n", tr_label, avg_time.transfer_ms,
                min_time.transfer_ms, pct(avg_time.transfer_ms));
     }
     printf("---------------------------------------------------------------------------\n");

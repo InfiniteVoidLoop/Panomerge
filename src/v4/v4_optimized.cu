@@ -24,12 +24,6 @@
 
 using namespace std;
 
-static float eventElapsedMs(cudaEvent_t start, cudaEvent_t stop) {
-    float ms = 0.0f;
-    CHECK_CUDA(cudaEventElapsedTime(&ms, start, stop));
-    return ms;
-}
-
 Image run_v4_optimized(const Image& left, const Image& right, const ConfigParams& params,
                        Homography& out_H, TimeProcessing& timing) {
     const int NUM_STREAMS = 4;
@@ -55,7 +49,7 @@ Image run_v4_optimized(const Image& left, const Image& right, const ConfigParams
     int max_kept = params.max_keypoints;
     int num_iters = params.ransac_iterations;
 
-    // Pinned host buffers (required for true cudaMemcpyAsync)
+    // Pinned host buffers (required for cudaMemcpyAsync)
     BriefPair* h_patterns = nullptr;
     Homography* h_best_H = nullptr;
     int* h_best_inliers = nullptr;
@@ -116,33 +110,14 @@ Image run_v4_optimized(const Image& left, const Image& right, const ConfigParams
         CHECK_CUDA(cudaStreamCreate(&streams[i]));
     }
 
-    // Timing events for Phase 1 (Left/Right overlap) and Phase 3 (Stage 6 overlap)
-    cudaEvent_t ev_p1_start, ev_p1_end;
-    cudaEvent_t ev_l_pre_s, ev_l_kp_s, ev_r_pre_s, ev_r_kp_s;
-    cudaEvent_t ev_p3_start, ev_p3_end;
-    cudaEvent_t ev_s6_warp_end[NUM_STREAMS];
-
-    CHECK_CUDA(cudaEventCreate(&ev_p1_start));
-    CHECK_CUDA(cudaEventCreate(&ev_p1_end));
-    CHECK_CUDA(cudaEventCreate(&ev_l_pre_s));
-    CHECK_CUDA(cudaEventCreate(&ev_l_kp_s));
-    CHECK_CUDA(cudaEventCreate(&ev_r_pre_s));
-    CHECK_CUDA(cudaEventCreate(&ev_r_kp_s));
-    CHECK_CUDA(cudaEventCreate(&ev_p3_start));
-    CHECK_CUDA(cudaEventCreate(&ev_p3_end));
-    for (int i = 0; i < NUM_STREAMS; ++i) {
-        CHECK_CUDA(cudaEventCreate(&ev_s6_warp_end[i]));
-    }
-
     // Pre-allocate pinned output panorama buffer before Phase 1 starts
     Image panorama(left.width * 3, left.height, 3, true);
 
     // =========================================================================
     // PHASE 1: Dual-Stream Left & Right (H2D + Stage 1 + Stage 2 FAST-9 & NMS)
     // =========================================================================
-    CHECK_CUDA(cudaEventRecord(ev_p1_start, 0));
+    gpu_timer.Start();
 
-    // Upload tiny shared data and zero candidate counters before launching both streams
     v4::uploadBlurKernel(h_blur_kernel.data(), params.filter_width);
     CHECK_CUDA(cudaMemcpy(d_patterns, h_patterns, pattern_bytes, cudaMemcpyHostToDevice));
     CHECK_CUDA(cudaMemset(d_num_cand_left, 0, sizeof(int)));
@@ -151,10 +126,8 @@ Image run_v4_optimized(const Image& left, const Image& right, const ConfigParams
     // Stream 0: Left image (H2D -> Stage 1 -> Stage 2)
     CHECK_CUDA(
         cudaMemcpyAsync(d_rgb_left, left.data, left_rgb_bytes, cudaMemcpyHostToDevice, streams[0]));
-    CHECK_CUDA(cudaEventRecord(ev_l_pre_s, streams[0]));
     v4::preprocessing(d_rgb_left, d_blur_left, left.width, left.height, params.filter_width,
                       streams[0]);
-    CHECK_CUDA(cudaEventRecord(ev_l_kp_s, streams[0]));
     v4::detectCandidatesAsync(d_blur_left, d_score_map_left, d_kp_left, d_num_cand_left,
                               h_num_cand_left, max_cand_left, left.width, left.height, params,
                               streams[0]);
@@ -162,33 +135,20 @@ Image run_v4_optimized(const Image& left, const Image& right, const ConfigParams
     // Stream 1: Right image (H2D -> Stage 1 -> Stage 2)
     CHECK_CUDA(cudaMemcpyAsync(d_rgb_right, right.data, right_rgb_bytes, cudaMemcpyHostToDevice,
                                streams[1]));
-    CHECK_CUDA(cudaEventRecord(ev_r_pre_s, streams[1]));
     v4::preprocessing(d_rgb_right, d_blur_right, right.width, right.height, params.filter_width,
                       streams[1]);
-    CHECK_CUDA(cudaEventRecord(ev_r_kp_s, streams[1]));
     v4::detectCandidatesAsync(d_blur_right, d_score_map_right, d_kp_right, d_num_cand_right,
                               h_num_cand_right, max_cand_right, right.width, right.height, params,
                               streams[1]);
 
     CHECK_CUDA(cudaStreamSynchronize(streams[0]));
     CHECK_CUDA(cudaStreamSynchronize(streams[1]));
-    CHECK_CUDA(cudaEventRecord(ev_p1_end, 0));
-    CHECK_CUDA(cudaEventSynchronize(ev_p1_end));
 
-    // Exposed H2D = Left H2D before compute starts (Right H2D is hidden behind Left compute)
-    double phase1_wall_ms = eventElapsedMs(ev_p1_start, ev_p1_end);
-    double exposed_h2d_ms = min(phase1_wall_ms, (double)eventElapsedMs(ev_p1_start, ev_l_pre_s));
-    double s1_raw_ms =
-        (double)eventElapsedMs(ev_l_pre_s, ev_l_kp_s) + eventElapsedMs(ev_r_pre_s, ev_r_kp_s);
-    double s1_wall_ms = min(max(0.0, phase1_wall_ms - exposed_h2d_ms), s1_raw_ms);
-    double s2a_wall_ms = max(0.0, phase1_wall_ms - exposed_h2d_ms - s1_wall_ms);
-
-    timing.transfer_ms = exposed_h2d_ms;
-    timing.preprocess_ms = s1_wall_ms;
-    timing.keypoints_ms = s2a_wall_ms;
+    gpu_timer.Stop();
+    timing.preprocess_ms = gpu_timer.Elapsed();
 
     // =========================================================================
-    // PHASE 2: Stage 2 Finalize (Top-K + Orientation) + Stages 3, 4, 5
+    // PHASE 2: Stage 2b Finalize (Top-K + Orientation) + Stages 3, 4, 5
     // =========================================================================
     gpu_timer.Start();
     int num_kp_left = v4::finalizeKeypoints(d_blur_left, d_kp_left, *h_num_cand_left, max_cand_left,
@@ -196,8 +156,7 @@ Image run_v4_optimized(const Image& left, const Image& right, const ConfigParams
     int num_kp_right = v4::finalizeKeypoints(d_blur_right, d_kp_right, *h_num_cand_right,
                                              max_cand_right, right.width, right.height, params);
     gpu_timer.Stop();
-    double s2_finalize_ms = gpu_timer.Elapsed();
-    timing.keypoints_ms += s2_finalize_ms;
+    timing.keypoints_ms = gpu_timer.Elapsed();
     timing.num_kp_left = num_kp_left;
     timing.num_kp_right = num_kp_right;
 
@@ -231,8 +190,7 @@ Image run_v4_optimized(const Image& left, const Image& right, const ConfigParams
     CHECK_CUDA(cudaMemcpy(h_best_H, d_best_H, sizeof(Homography), cudaMemcpyDeviceToHost));
     CHECK_CUDA(cudaMemcpy(h_best_inliers, d_best_inliers, sizeof(int), cudaMemcpyDeviceToHost));
     gpu_timer.Stop();
-    double h_d2h_ms = gpu_timer.Elapsed();
-    timing.transfer_ms += h_d2h_ms;
+    timing.transfer_ms = gpu_timer.Elapsed();
     out_H = *h_best_H;
     timing.num_inliers = *h_best_inliers;
 
@@ -240,7 +198,6 @@ Image run_v4_optimized(const Image& left, const Image& right, const ConfigParams
     // PHASE 3: 4-Stream Chunked Stage 6 Warping + Async D2H Panorama Overlap
     // =========================================================================
     Homography H_inv;
-    double phase3_wall_ms = 0.0;
     if (!v1::invertHomography(out_H, H_inv)) {
         timing.warping_ms = 0.0;
         panorama = left;
@@ -254,7 +211,7 @@ Image run_v4_optimized(const Image& left, const Image& right, const ConfigParams
         CHECK_CUDA(cudaMalloc(&d_panorama, out_bytes));
         panorama.resize(out_w, out_h, 3, true);
 
-        CHECK_CUDA(cudaEventRecord(ev_p3_start, 0));
+        gpu_timer.Start();
         v4::uploadInverseHomography(H_inv);
 
         int rows_per_strip = (out_h + NUM_STREAMS - 1) / NUM_STREAMS;
@@ -269,11 +226,9 @@ Image run_v4_optimized(const Image& left, const Image& right, const ConfigParams
             size_t byte_offset = (size_t)row_start * out_w * 3 * sizeof(uint8_t);
             size_t strip_bytes = (size_t)strip_h * out_w * 3 * sizeof(uint8_t);
 
-            // Render horizontal strip i on streams[i], then immediately copy D2H on streams[i]
             v4::warpAndBlendRange(d_rgb_left, left.width, left.height, d_rgb_right, right.width,
                                   right.height, d_panorama, out_w, out_h, offset_x, offset_y,
                                   row_start, row_end, streams[i]);
-            CHECK_CUDA(cudaEventRecord(ev_s6_warp_end[i], streams[i]));
             CHECK_CUDA(cudaMemcpyAsync(panorama.data + byte_offset, d_panorama + byte_offset,
                                        strip_bytes, cudaMemcpyDeviceToHost, streams[i]));
         }
@@ -281,53 +236,23 @@ Image run_v4_optimized(const Image& left, const Image& right, const ConfigParams
         for (int i = 0; i < NUM_STREAMS; ++i) {
             CHECK_CUDA(cudaStreamSynchronize(streams[i]));
         }
-        CHECK_CUDA(cudaEventRecord(ev_p3_end, 0));
-        CHECK_CUDA(cudaEventSynchronize(ev_p3_end));
-        phase3_wall_ms = eventElapsedMs(ev_p3_start, ev_p3_end);
 
-        // Wall span of Stage 6 kernels vs exposed (non-hidden) final-strip D2H tail
-        double max_warp_end = 0.0;
-        for (int i = 0; i < NUM_STREAMS; ++i) {
-            if (i * rows_per_strip < out_h) {
-                max_warp_end =
-                    max(max_warp_end, (double)eventElapsedMs(ev_p3_start, ev_s6_warp_end[i]));
-            }
-        }
-        double warp_wall_ms = min(phase3_wall_ms, max_warp_end);
-        double exposed_d2h_ms = max(0.0, phase3_wall_ms - warp_wall_ms);
-
-        timing.warping_ms = warp_wall_ms;
-        timing.transfer_ms += exposed_d2h_ms;
+        gpu_timer.Stop();
+        timing.warping_ms = gpu_timer.Elapsed();
 
         CHECK_CUDA(cudaFree(d_panorama));
     }
 
-    // Honest overlapped end-to-end GPU wall time (equals exact sum of exposed stage times)
-    timing.wall_total_ms = phase1_wall_ms + s2_finalize_ms + timing.descriptors_ms +
-                           timing.matching_ms + timing.homography_ms + h_d2h_ms + phase3_wall_ms;
-
-    // Destroy events and streams
-    CHECK_CUDA(cudaEventDestroy(ev_p1_start));
-    CHECK_CUDA(cudaEventDestroy(ev_p1_end));
-    CHECK_CUDA(cudaEventDestroy(ev_l_pre_s));
-    CHECK_CUDA(cudaEventDestroy(ev_l_kp_s));
-    CHECK_CUDA(cudaEventDestroy(ev_r_pre_s));
-    CHECK_CUDA(cudaEventDestroy(ev_r_kp_s));
-    CHECK_CUDA(cudaEventDestroy(ev_p3_start));
-    CHECK_CUDA(cudaEventDestroy(ev_p3_end));
     for (int i = 0; i < NUM_STREAMS; ++i) {
-        CHECK_CUDA(cudaEventDestroy(ev_s6_warp_end[i]));
         CHECK_CUDA(cudaStreamDestroy(streams[i]));
     }
 
-    // Free pinned host buffers
     CHECK_CUDA(cudaFreeHost(h_patterns));
     CHECK_CUDA(cudaFreeHost(h_best_H));
     CHECK_CUDA(cudaFreeHost(h_best_inliers));
     CHECK_CUDA(cudaFreeHost(h_num_cand_left));
     CHECK_CUDA(cudaFreeHost(h_num_cand_right));
 
-    // Free device buffers
     CHECK_CUDA(cudaFree(d_rgb_left));
     CHECK_CUDA(cudaFree(d_rgb_right));
     CHECK_CUDA(cudaFree(d_blur_left));

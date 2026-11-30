@@ -184,7 +184,6 @@ struct TimeProcessing {
     double homography_ms{0.0};
     double warping_ms{0.0};
     double transfer_ms{0.0};
-    double wall_total_ms{-1.0};  // Used by V4 (streams) when stages overlap
 
     int num_kp_left{0};
     int num_kp_right{0};
@@ -192,9 +191,6 @@ struct TimeProcessing {
     int num_inliers{0};
 
     double total_ms() const {
-        if (wall_total_ms >= 0.0) {
-            return wall_total_ms;
-        }
         return preprocess_ms + keypoints_ms + descriptors_ms + matching_ms + homography_ms +
                warping_ms + transfer_ms;
     }
