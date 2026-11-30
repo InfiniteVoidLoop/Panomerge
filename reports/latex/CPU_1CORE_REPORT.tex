@@ -764,7 +764,7 @@ Implemented in \texttt{src/v1/preprocessing.cu}, Stage 1 launches two simple 2D 
 
 Implemented in \texttt{src/v1/fast\_9.cu}, detecting and preparing keypoints takes four GPU steps per image:
 \begin{enumerate}[leftmargin=1.8em]
-  \item \textbf{Corner Test (\texttt{fastCornerKernel}):} One thread per pixel checks the 16 pixels on the Bresenham circle of radius 3. If 9 pixels in a row are brighter than $I_p + 20$ or darker than $I_p - 20$, the thread sums the 16 brightness differences as the corner score; otherwise it writes $0$.
+  \item \textbf{Corner Test (\texttt{fastCornerKernel}):} One thread per pixel first applies a 4-point compass pre-test on $(p_0, p_8)$ and $(p_4, p_{12})$ to reject non-corner pixels early after 2--4 reads; remaining pixels check the 16-point Bresenham circle (radius 3) and sum the 16 brightness differences if 9 pixels in a row exceed $I_p \pm 20$.
   \item \textbf{Local Maximum Filtering (\texttt{nmsKernel}):} One thread per pixel skips pixels with score $\le 0$. Remaining threads compare against their $3 \times 3$ neighbors. If the center is strictly the highest, the thread reserves a unique slot using \texttt{atomicAdd} on \texttt{num\_candidates} and saves the keypoint.
   \item \textbf{Top-$K$ Sorting (\texttt{thrust::sort}):} All candidate keypoints are sorted directly on the GPU in descending score order (breaking ties by $(x, y)$ position so results stay consistent), and only the top $K \le 2000$ keypoints are kept.
   \item \textbf{Orientation (\texttt{orientationKernel}):} One thread per kept keypoint sums intensity moments $(m_{10}, m_{01})$ across a $31 \times 31$ patch and saves \texttt{angle = atan2(m01, m10)}.

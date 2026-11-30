@@ -41,15 +41,39 @@ __global__ void fastCornerKernel(const uint8_t* gray, float* score_map, int widt
     int high_thresh = center_val + threshold;
     int low_thresh = center_val - threshold;
 
+    // Compass pre-test 1 (Vertical: Top p0 & Bottom p8)
+    int p0 = gray[(x - 3) * width + y];
+    int p8 = gray[(x + 3) * width + y];
+    bool v_bright = (p0 > high_thresh || p8 > high_thresh);
+    bool v_dark = (p0 < low_thresh || p8 < low_thresh);
+    if (!v_bright && !v_dark) {
+        score_map[x * width + y] = 0.0f;
+        return;
+    }
+
+    // Compass pre-test 2 (Horizontal: Right p4 & Left p12)
+    int p4 = gray[x * width + (y + 3)];
+    int p12 = gray[x * width + (y - 3)];
+    bool h_bright = (p4 > high_thresh || p12 > high_thresh);
+    bool h_dark = (p4 < low_thresh || p12 < low_thresh);
+    if (!(v_bright && h_bright) && !(v_dark && h_dark)) {
+        score_map[x * width + y] = 0.0f;
+        return;
+    }
+
+    int ring[16];
+#pragma unroll
+    for (int k = 0; k < 16; ++k) {
+        ring[k] = gray[(x + offsets[k][0]) * width + (y + offsets[k][1])];
+    }
+
     int brighter_count = 0;
     int darker_count = 0;
     bool is_corner = false;
 
+#pragma unroll
     for (int k = 0; k < 16 + 8; ++k) {
-        int idx = k % 16;
-        int nx = x + offsets[idx][0];
-        int ny = y + offsets[idx][1];
-        int neighbor_val = gray[nx * width + ny];
+        int neighbor_val = ring[(k < 16) ? k : (k - 16)];
 
         if (neighbor_val > high_thresh) {
             brighter_count++;
@@ -74,11 +98,9 @@ __global__ void fastCornerKernel(const uint8_t* gray, float* score_map, int widt
     }
 
     float score = 0.0f;
+#pragma unroll
     for (int k = 0; k < 16; ++k) {
-        int nx = x + offsets[k][0];
-        int ny = y + offsets[k][1];
-        int neighbor_val = gray[nx * width + ny];
-        score += abs(neighbor_val - center_val);
+        score += abs(ring[k] - center_val);
     }
     score_map[x * width + y] = score;
 }
