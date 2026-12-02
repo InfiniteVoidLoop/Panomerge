@@ -4,17 +4,19 @@
 # Description: Build configuration for Panorama Image Stitching (./stitch)
 # =============================================================================
 
+OPENCV ?= 1
+ifeq ($(OPENCV),1)
 OPENCV_CFLAGS := $(shell pkg-config --cflags opencv4 2>/dev/null || pkg-config --cflags opencv5 2>/dev/null || pkg-config --cflags opencv 2>/dev/null)
 OPENCV_LIBS   := $(shell pkg-config --libs opencv4 2>/dev/null || pkg-config --libs opencv5 2>/dev/null || pkg-config --libs opencv 2>/dev/null)
+endif
 
 NVCC      := nvcc
 CUDA_ARCH ?= -gencode arch=compute_75,code=sm_75 -gencode arch=compute_75,code=compute_75
-NVCCFLAGS := -O3 -std=c++17 $(CUDA_ARCH) -Isrc $(OPENCV_CFLAGS)
-LDFLAGS   := $(OPENCV_LIBS)
+NVCCFLAGS := -O3 -std=c++17 $(CUDA_ARCH) -Isrc
+LDFLAGS   :=
 
 TARGET    := stitch
 SRCS      := src/main.cu \
-             src/opencv.cpp \
              src/stb_impl.cpp \
              src/v0/v0_sequential.cpp \
              src/v0/preprocessing.cpp \
@@ -35,6 +37,12 @@ SRCS      := src/main.cu \
              src/v4/preprocessing.cu \
              src/v4/fast_9.cu \
              src/v4/warp_blend.cu
+
+ifneq ($(strip $(OPENCV_LIBS)),)
+NVCCFLAGS += -DUSE_OPENCV $(OPENCV_CFLAGS)
+LDFLAGS   += $(OPENCV_LIBS)
+SRCS      += src/opencv.cpp
+endif
 OBJS      := $(patsubst src/%,build/%.o,$(basename $(SRCS)))
 HDRS      := $(wildcard src/*.h src/*.cuh src/v0/*.h src/v1/*.cuh src/v2/*.cuh src/v3/*.cuh src/v4/*.cuh)
 

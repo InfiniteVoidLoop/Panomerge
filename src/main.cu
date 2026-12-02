@@ -12,7 +12,9 @@
 
 #include "common.h"
 #include "cuda_utils.cuh"
+#ifdef USE_OPENCV
 #include "opencv.h"
+#endif
 #include "stb_image.h"
 #include "stb_image_write.h"
 #include "versions.h"
@@ -226,6 +228,10 @@ int main(int argc, char** argv) {
                out_H.data[r * 3 + 2]);
     }
 
+    char custom_label[32];
+    snprintf(custom_label, sizeof(custom_label), "Custom V%d", version);
+
+#ifdef USE_OPENCV
     OpenCvStats cv_stats;
     Image pano_opencv = run_opencv(left_img, right_img, params, out_H, cv_stats);
 
@@ -233,9 +239,6 @@ int main(int argc, char** argv) {
         (avg_time.num_matches > 0) ? (100.0 * avg_time.num_inliers / avg_time.num_matches) : 0.0;
     double inlier_ratio_cv =
         (cv_stats.num_matches > 0) ? (100.0 * cv_stats.num_inliers / cv_stats.num_matches) : 0.0;
-
-    char custom_label[32];
-    snprintf(custom_label, sizeof(custom_label), "Custom V%d", version);
 
     printf("\n===========================================================================\n");
     printf("  BENCHMARK COMPARISON: %s vs OpenCV\n", custom_label);
@@ -251,6 +254,7 @@ int main(int argc, char** argv) {
     printf("%-35s | %16.2f%% | %16.2f%%\n", "Inlier Ratio", inlier_ratio_v0, inlier_ratio_cv);
     printf("%-35s | %14.3f ms | %14.3f ms\n", "Pipeline Total Time", total_avg, cv_stats.time_ms);
     printf("===========================================================================\n");
+#endif
 
     string path_custom, path_opencv;
     getOutputPaths(output_path, version, path_custom, path_opencv);
@@ -263,12 +267,14 @@ int main(int argc, char** argv) {
     printf("\nSaved %s panorama (%d x %d) to '%s'\n", custom_label, panorama.width,
            panorama.height, path_custom.c_str());
 
+#ifdef USE_OPENCV
     if (!saveImageRGB(path_opencv, pano_opencv)) {
         fprintf(stderr, "Error: Failed to save OpenCV panorama to '%s'\n", path_opencv.c_str());
         return EXIT_FAILURE;
     }
     printf("Saved OpenCV panorama    (%d x %d) to '%s'\n", pano_opencv.width, pano_opencv.height,
            path_opencv.c_str());
+#endif
 
     return EXIT_SUCCESS;
 }
