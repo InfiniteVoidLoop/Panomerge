@@ -1,8 +1,7 @@
 // ============================================================================
 // File:        homography.cpp
 // Author:      Dang Vo Hong Phuc (InfiniteVoidLoop)
-// Created:     2026-10-19
-// Description: Implementation of 4-point DLT Homography solver and inlier counting.
+// Description: V0 CPU DLT homography solver.
 // ============================================================================
 
 #include "homography.h"
@@ -35,7 +34,6 @@ bool solveHomography4Points(const Keypoint pts_left[4], const Keypoint pts_right
         M[2 * i + 1][8] = yL;
     }
 
-    // NOTE: Gaussian Elimination
     for (int col = 0; col < 8; ++col) {
         int pivot = col;
         for (int row = col + 1; row < 8; ++row) {
@@ -57,7 +55,6 @@ bool solveHomography4Points(const Keypoint pts_left[4], const Keypoint pts_right
         }
     }
 
-    // NOTE: Back substitution
     for (int i = 7; i >= 0; --i) {
         double sum = M[i][8];
         for (int j = i + 1; j < 8; ++j) {

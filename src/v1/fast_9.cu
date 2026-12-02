@@ -1,8 +1,7 @@
 // ============================================================================
 // File:        fast_9.cu
 // Author:      Dang Vo Hong Phuc (InfiniteVoidLoop)
-// Created:     2026-11-18
-// Description: V1 CUDA implementation of Stage 2 FAST-9 Keypoint Detection on global memory.
+// Description: V1 CUDA Stage 2 FAST-9 detection.
 // ============================================================================
 
 #include <cuda_runtime.h>
@@ -41,7 +40,6 @@ __global__ void fastCornerKernel(const uint8_t* gray, float* score_map, int widt
     int high_thresh = center_val + threshold;
     int low_thresh = center_val - threshold;
 
-    // Compass pre-test 1 (Vertical: Top p0 & Bottom p8)
     int p0 = gray[(x - 3) * width + y];
     int p8 = gray[(x + 3) * width + y];
     bool v_bright = (p0 > high_thresh || p8 > high_thresh);
@@ -51,7 +49,6 @@ __global__ void fastCornerKernel(const uint8_t* gray, float* score_map, int widt
         return;
     }
 
-    // Compass pre-test 2 (Horizontal: Right p4 & Left p12)
     int p4 = gray[x * width + (y + 3)];
     int p12 = gray[x * width + (y - 3)];
     bool h_bright = (p4 > high_thresh || p12 > high_thresh);
@@ -217,4 +214,4 @@ int keypointDetection(const uint8_t* d_gray, float* d_score_map, Keypoint* d_can
     return num_kept;
 }
 
-}  // namespace v1
+}

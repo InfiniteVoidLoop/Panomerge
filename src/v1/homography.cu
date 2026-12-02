@@ -1,8 +1,7 @@
 // ============================================================================
 // File:        homography.cu
 // Author:      Dang Vo Hong Phuc (InfiniteVoidLoop)
-// Created:     2026-11-18
-// Description: V1 CUDA implementation of Stage 5 RANSAC + 4-Point DLT Homography.
+// Description: V1 CUDA Stage 5 RANSAC homography.
 // ============================================================================
 
 #include <cuda_runtime.h>
@@ -38,7 +37,6 @@ __device__ bool solveHomography4Points(const Keypoint pts_left[4], const Keypoin
         M[2 * i + 1][8] = yL;
     }
 
-    // NOTE: Gaussian Elimination
     for (int col = 0; col < 8; ++col) {
         int pivot = col;
         for (int row = col + 1; row < 8; ++row) {
@@ -62,7 +60,6 @@ __device__ bool solveHomography4Points(const Keypoint pts_left[4], const Keypoin
         }
     }
 
-    // NOTE: Back substitution
     for (int i = 7; i >= 0; --i) {
         double sum = M[i][8];
         for (int j = i + 1; j < 8; ++j) {
@@ -224,4 +221,4 @@ bool invertHomography(const Homography& H, Homography& H_inv) {
     return true;
 }
 
-}  // namespace v1
+}

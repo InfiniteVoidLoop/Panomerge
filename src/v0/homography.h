@@ -1,8 +1,7 @@
 // ============================================================================
 // File:        homography.h
 // Author:      Dang Vo Hong Phuc (InfiniteVoidLoop)
-// Created:     2026-10-19
-// Description: Header file for 4-point DLT Homography solver and inlier counting.
+// Description: V0 CPU homography header.
 // ============================================================================
 
 #ifndef HOMOGRAPHY_H
@@ -23,4 +22,4 @@ int countInliers(const Homography& H, const vector<Keypoint>& kp_left,
 
 bool invertHomography(const Homography& H, Homography& H_inv);
 
-#endif  // HOMOGRAPHY_H
+#endif

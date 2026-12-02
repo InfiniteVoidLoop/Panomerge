@@ -1,8 +1,7 @@
 // ============================================================================
 // File:        brief.cpp
 // Author:      Dang Vo Hong Phuc (InfiniteVoidLoop)
-// Created:     2026-10-19 08:51:32
-// Description: This is the implementation for BRIEF descriptor algorithm
+// Description: V0 CPU BRIEF descriptor and matching.
 // ============================================================================
 
 #include "brief.h"
@@ -45,7 +44,6 @@ BinaryDescriptor getDescriptor(int id, const vector<Keypoint>& keypoints, const 
         int dx2 = patterns[i].dx2;
         int dy2 = patterns[i].dy2;
 
-        // NOTE: Rotate the sampling points by keypoint's angle
         int rx1 = dx1 * cos_a - dy1 * sin_a;
         int ry1 = dx1 * sin_a + dy1 * cos_a;
 

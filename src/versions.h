@@ -1,8 +1,7 @@
 // ============================================================================
 // File:        versions.h
-// Author:     DangVoHongPhuc (InfiniteVoidLoop)
-// Created:     2026-10-18 22:11:52
-// Description: This is a header file that contains running version information.
+// Author:      Dang Vo Hong Phuc (InfiniteVoidLoop)
+// Description: Pipeline entry points for V0-V4.
 // ============================================================================
 
 #ifndef VERSIONS_H

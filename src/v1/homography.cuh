@@ -1,8 +1,7 @@
 // ============================================================================
 // File:        homography.cuh
 // Author:      Dang Vo Hong Phuc (InfiniteVoidLoop)
-// Created:     2026-11-18
-// Description: V1 CUDA header for Stage 5 Homography Estimation (RANSAC + 4-Point DLT).
+// Description: V1 CUDA Stage 5 homography header.
 // ============================================================================
 
 #ifndef V1_HOMOGRAPHY_CUH
@@ -19,6 +18,6 @@ void estimateHomography(const Keypoint* d_kp_left, const Keypoint* d_kp_right,
 
 bool invertHomography(const Homography& H, Homography& H_inv);
 
-}  // namespace v1
+}
 
-#endif  // V1_HOMOGRAPHY_CUH
+#endif

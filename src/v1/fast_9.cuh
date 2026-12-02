@@ -1,8 +1,7 @@
 // ============================================================================
 // File:        fast_9.cuh
 // Author:      Dang Vo Hong Phuc (InfiniteVoidLoop)
-// Created:     2026-11-18
-// Description: V1 CUDA header for Stage 2 Keypoint Detection (FAST-9 + NMS + Top-K + Orientation).
+// Description: V1 CUDA Stage 2 FAST-9 header.
 // ============================================================================
 
 #ifndef V1_FAST_9_CUH
@@ -18,6 +17,6 @@ int keypointDetection(const uint8_t* d_gray, float* d_score_map, Keypoint* d_can
                       int* d_num_candidates, int max_candidates, int width, int height,
                       const ConfigParams& params);
 
-}  // namespace v1
+}
 
-#endif  // V1_FAST_9_CUH
+#endif

@@ -1,8 +1,7 @@
 // ============================================================================
 // File:        cuda_utils.cuh
 // Author:      Dang Vo Hong Phuc (InfiniteVoidLoop)
-// Created:     2026-10-18
-// Description: CUDA utility macros, CpuTimer (for V0), and GpuTimer (for V1+)
+// Description: CUDA error check, GPU info, and timers.
 // ============================================================================
 
 #ifndef CUDA_UTILS_CUH
@@ -48,7 +47,6 @@ inline void printGpuInfo() {
            prop.concurrentKernels ? "Yes" : "No");
 }
 
-// NOTE: High-resolution CPU timer for V0 sequential baseline (Section 4.2)
 struct CpuTimer {
     high_resolution_clock::time_point start_tp;
     high_resolution_clock::time_point stop_tp;
@@ -62,7 +60,6 @@ struct CpuTimer {
     }
 };
 
-// NOTE: CUDA Event timer for GPU versions V1+ (Section 4.2)
 struct GpuTimer {
     cudaEvent_t start;
     cudaEvent_t stop;
@@ -89,4 +86,4 @@ struct GpuTimer {
     }
 };
 
-#endif  // CUDA_UTILS_CUH
+#endif

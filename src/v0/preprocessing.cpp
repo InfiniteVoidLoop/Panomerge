@@ -1,9 +1,7 @@
 // ============================================================================
 // File:        preprocessing.cpp
 // Author:      Dang Vo Hong Phuc (InfiniteVoidLoop)
-// Created:     2026-10-18 22:40:32
-// Description: V0 sequential implementation of Stage 1 Preprocessing
-//              (RGB -> Grayscale -> 2D Box Blur convolution).
+// Description: V0 CPU grayscale and box blur.
 // ============================================================================
 
 #include "preprocessing.h"
@@ -47,7 +45,6 @@ uint8_t convolvePixel(const Image& image, int x, int y, const float* kernel, int
 Image boxBlur(const Image& gray_img, int filter_width) {
     Image gray_blurred(gray_img.width, gray_img.height, 1);
 
-    // NOTE: Create blur kernel
     float* blur_kernel = new float[filter_width * filter_width];
     for (int i = 0; i < filter_width; i++) {
         for (int j = 0; j < filter_width; j++) {
@@ -55,7 +52,6 @@ Image boxBlur(const Image& gray_img, int filter_width) {
         }
     }
 
-    // NOTE: Convolve gray-scale image with blur kernel
     for (int pixel_y = 0; pixel_y < gray_img.height; ++pixel_y) {
         for (int pixel_x = 0; pixel_x < gray_img.width; ++pixel_x) {
             gray_blurred.data[pixel_y * gray_img.width + pixel_x] =

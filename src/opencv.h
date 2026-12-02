@@ -1,7 +1,7 @@
 // ============================================================================
 // File:        opencv.h
 // Author:      Dang Vo Hong Phuc (InfiniteVoidLoop)
-// Description: OpenCV baseline comparison module for Panorama Stitching
+// Description: OpenCV reference stitching header.
 // ============================================================================
 
 #ifndef OPENCV_H

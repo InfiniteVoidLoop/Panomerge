@@ -1,9 +1,7 @@
 // ============================================================================
 // File:        main.cu
 // Author:      Dang Vo Hong Phuc (InfiniteVoidLoop)
-// Created:     2026-10-19
-// Description: Main entry point, CLI parser, image I/O, and benchmark harness
-//              for the Panorama Image Stitching pipeline.
+// Description: CLI entry point and benchmark runner.
 // ============================================================================
 
 #include <algorithm>
@@ -136,7 +134,6 @@ int main(int argc, char** argv) {
     printGpuInfo();
     printf("===========================================================================\n");
 
-    // Load input images (directly into pinned memory for V3+)
     bool use_pinned = (version >= 3);
     Image left_img, right_img;
     if (!loadImageRGB(left_path, left_img, use_pinned) ||
@@ -150,11 +147,9 @@ int main(int argc, char** argv) {
     Homography out_H;
     TimeProcessing warmup_timing;
 
-    // Warm-up run (initializes CUDA events & warms up caches)
     printf("Running warm-up iteration...\n");
     Image panorama = dispatchVersion(version, left_img, right_img, params, out_H, warmup_timing);
 
-    // Timed benchmark runs
     TimeProcessing avg_time;
     TimeProcessing min_time;
     min_time.preprocess_ms = 1e18;
@@ -231,7 +226,6 @@ int main(int argc, char** argv) {
                out_H.data[r * 3 + 2]);
     }
 
-    // Run OpenCV comparison
     OpenCvStats cv_stats;
     Image pano_opencv = run_opencv(left_img, right_img, params, out_H, cv_stats);
 
@@ -258,7 +252,6 @@ int main(int argc, char** argv) {
     printf("%-35s | %14.3f ms | %14.3f ms\n", "Pipeline Total Time", total_avg, cv_stats.time_ms);
     printf("===========================================================================\n");
 
-    // Save both output panoramas
     string path_custom, path_opencv;
     getOutputPaths(output_path, version, path_custom, path_opencv);
 

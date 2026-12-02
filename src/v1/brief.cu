@@ -1,8 +1,7 @@
 // ============================================================================
 // File:        brief.cu
 // Author:      Dang Vo Hong Phuc (InfiniteVoidLoop)
-// Created:     2026-11-18
-// Description: V1 CUDA implementation of Stage 3 256-bit Rotated BRIEF descriptor.
+// Description: V1 CUDA Stage 3 BRIEF description.
 // ============================================================================
 
 #include <cuda_runtime.h>
@@ -56,7 +55,6 @@ __global__ void getDescriptorKernel(const uint8_t* gray, const Keypoint* keypoin
         int dx2 = patterns[i].dx2;
         int dy2 = patterns[i].dy2;
 
-        // NOTE: Rotate the sampling points by keypoint's angle
         int rx1 = dx1 * cos_a - dy1 * sin_a;
         int ry1 = dx1 * sin_a + dy1 * cos_a;
 
@@ -99,4 +97,4 @@ void keypointDescriptor(const uint8_t* d_gray, const Keypoint* d_keypoints, int 
     CHECK_CUDA(cudaGetLastError());
 }
 
-}  // namespace v1
+}

@@ -1,8 +1,7 @@
 // ============================================================================
 // File:        preprocessing.cu
 // Author:      Dang Vo Hong Phuc (InfiniteVoidLoop)
-// Created:     2026-11-18
-// Description: V1 CUDA implementation of Stage 1 Preprocessing on global memory.
+// Description: V1 CUDA Stage 1 preprocessing.
 // ============================================================================
 
 #include <cuda_runtime.h>
@@ -73,4 +72,4 @@ void preprocessing(const uint8_t* d_rgb, uint8_t* d_gray, uint8_t* d_blurred, in
     CHECK_CUDA(cudaGetLastError());
 }
 
-}  // namespace v1
+}

@@ -1,8 +1,7 @@
 // ============================================================================
 // File:        fast_9.cpp
 // Author:      Dang Vo Hong Phuc (InfiniteVoidLoop)
-// Created:     2026-10-18 23:34:30
-// Description:  This is implementation file for FAST-9 keypoint detection algorithm.
+// Description: V0 CPU FAST-9 keypoint detection.
 // ============================================================================
 
 #include "fast_9.h"
@@ -13,28 +12,27 @@
 
 using namespace std;
 
-// NOTE: Clockwise order offsets {dx (row), dy (col)}
 static const int FAST_OFFSETS[16][2] = {
-    {-3, 0},   // 0  (top)
-    {-3, 1},   // 1
-    {-2, 2},   // 2
-    {-1, 3},   // 3
-    {0, 3},    // 4  (right)
-    {1, 3},    // 5
-    {2, 2},    // 6
-    {3, 1},    // 7
-    {3, 0},    // 8  (bottom)
-    {3, -1},   // 9
-    {2, -2},   // 10
-    {1, -3},   // 11
-    {0, -3},   // 12 (left)
-    {-1, -3},  // 13
-    {-2, -2},  // 14
-    {-3, -1}   // 15
+    {-3, 0},
+    {-3, 1},
+    {-2, 2},
+    {-1, 3},
+    {0, 3},
+    {1, 3},
+    {2, 2},
+    {3, 1},
+    {3, 0},
+    {3, -1},
+    {2, -2},
+    {1, -3},
+    {0, -3},
+    {-1, -3},
+    {-2, -2},
+    {-3, -1}
 };
 
 bool isCorner(const Image& gray_img, int x, int y, int threshold) {
-    // Boundary check: x is row (height), y is col (width)
+
     if (x < 3 || x >= gray_img.height - 3 || y < 3 || y >= gray_img.width - 3) {
         return false;
     }
@@ -46,7 +44,6 @@ bool isCorner(const Image& gray_img, int x, int y, int threshold) {
     int brighter_count = 0;
     int darker_count = 0;
 
-    // Loop 16 + 8 steps to handle contiguous arcs wrapping around index 15 -> 0
     for (int k = 0; k < 16 + 8; ++k) {
         int idx = k % 16;
         int nx = x + FAST_OFFSETS[idx][0];

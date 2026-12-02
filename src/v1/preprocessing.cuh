@@ -1,8 +1,7 @@
 // ============================================================================
 // File:        preprocessing.cuh
 // Author:      Dang Vo Hong Phuc (InfiniteVoidLoop)
-// Created:     2026-11-18
-// Description: V1 CUDA header for Stage 1 Preprocessing (RGB -> Grayscale -> Box Blur).
+// Description: V1 CUDA Stage 1 preprocessing header.
 // ============================================================================
 
 #ifndef V1_PREPROCESSING_CUH
@@ -15,6 +14,6 @@ namespace v1 {
 void preprocessing(const uint8_t* d_rgb, uint8_t* d_gray, uint8_t* d_blurred, int width,
                    int height, const float* d_kernel, int filter_width);
 
-}  // namespace v1
+}
 
-#endif  // V1_PREPROCESSING_CUH
+#endif

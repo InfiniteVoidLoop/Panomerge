@@ -1,9 +1,7 @@
 // ============================================================================
 // File:        warp_blend.cuh
 // Author:      Dang Vo Hong Phuc (InfiniteVoidLoop)
-// Created:     2026-11-23
-// Description: V4 CUDA header for stream-enabled row-range Stage 6 Warping &
-//              Blending so output strips overlap compute with async D2H copy.
+// Description: V4 stream-enabled Stage 6 header.
 // ============================================================================
 
 #ifndef V4_WARP_BLEND_CUH
@@ -24,6 +22,6 @@ void warpAndBlendRange(const uint8_t* d_left, int left_w, int left_h, const uint
                        int offset_x, int offset_y, int row_start, int row_end,
                        cudaStream_t stream = 0);
 
-}  // namespace v4
+}
 
-#endif  // V4_WARP_BLEND_CUH
+#endif

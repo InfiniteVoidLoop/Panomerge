@@ -1,8 +1,7 @@
 // ============================================================================
 // File:        common.h
 // Author:      Dang Vo Hong Phuc (InfiniteVoidLoop)
-// Created:     2026-10-18 21:06:15
-// Description: This includes common data structures across the project
+// Description: Common data structures and parameters.
 // ============================================================================
 
 #ifndef COMMON_H
@@ -16,7 +15,6 @@
 
 using namespace std;
 
-// NOTE: Image data structure (supports pageable or CUDA pinned host memory)
 struct Image {
     int width{0}, height{0}, channels{0};
     uint8_t* data{nullptr};
@@ -129,7 +127,6 @@ struct Image {
     ~Image() { release(); }
 };
 
-// NOTE: Keypoint data structure
 struct Keypoint {
     float x{0}, y{0}, response{0}, angle{0};
 
@@ -138,31 +135,26 @@ struct Keypoint {
         : x(x_), y(y_), response(response_), angle(angle_) {}
 };
 
-// NOTE: Sampling point-pair offsets for BRIEF descriptor
 struct BriefPair {
     int dx1{0}, dy1{0};
     int dx2{0}, dy2{0};
 };
 
-// NOTE: Keypoint descriptor
 struct BinaryDescriptor {
     uint32_t data[8]{0};
     BinaryDescriptor() = default;
 };
 
-// NOTE: Keypoint pair structure
 struct Match {
     int idx_a{-1};
     int idx_b{-1};
     int distance{0};
 };
 
-// NOTE: Homography matrix (use for moving points from one image to another)
 struct Homography {
     float data[9]{1, 0, 0, 0, 1, 0, 0, 0, 1};
 };
 
-// NOTE: Configuration parameters for the entire pipeline
 struct ConfigParams {
     int filter_width{5};
     int fast_threshold{20};
@@ -175,7 +167,6 @@ struct ConfigParams {
     uint32_t random_seed{42};
 };
 
-// NOTE: Time measurement and pipeline diagnostics for each stage
 struct TimeProcessing {
     double preprocess_ms{0.0};
     double keypoints_ms{0.0};

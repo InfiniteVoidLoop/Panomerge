@@ -1,8 +1,7 @@
 // ============================================================================
 // File:        v0_sequential.cpp
 // Author:      Dang Vo Hong Phuc (InfiniteVoidLoop)
-// Created:     2026-10-18 22:30:28
-// Description: This is version 0 implementation of CPU based stitching images.
+// Description: V0 sequential CPU pipeline.
 // ============================================================================
 
 #include <random>
@@ -18,14 +17,10 @@
 
 using namespace std;
 
-// ============================================================================
-// KEYPOINT DETECTION (FAST-9 + NMS + Top-K + Orientation)
-// ============================================================================
 vector<Keypoint> keypointDetection(const Image& gray_img, const ConfigParams& params) {
     vector<Keypoint> keypoints;
     vector<float> score_map(gray_img.width * gray_img.height, 0.0f);
 
-    // NOTE: Compute FAST-9 corner score for each pixel
     for (int i = 0; i < gray_img.height; ++i) {
         for (int j = 0; j < gray_img.width; ++j) {
             if (isCorner(gray_img, i, j, params.fast_threshold)) {
@@ -34,7 +29,6 @@ vector<Keypoint> keypointDetection(const Image& gray_img, const ConfigParams& pa
         }
     }
 
-    // NOTE: Non-Maximum Suppression (NMS) to keep only local maxima
     for (int i = 0; i < gray_img.height; ++i) {
         for (int j = 0; j < gray_img.width; ++j) {
             if (isLocalMax(score_map.data(), gray_img.width, gray_img.height, i, j,
@@ -44,14 +38,12 @@ vector<Keypoint> keypointDetection(const Image& gray_img, const ConfigParams& pa
         }
     }
 
-    // NOTE: Get top-K keypoints
     sort(keypoints.begin(), keypoints.end(),
          [](const Keypoint& a, const Keypoint& b) { return a.response > b.response; });
     if (keypoints.size() > params.max_keypoints) {
         keypoints.resize(params.max_keypoints);
     }
 
-    // NOTE: Compute orientation for each keypoint
     for (int i = 0; i < keypoints.size(); ++i) {
         keypoints[i].angle =
             computeOrientation(gray_img, keypoints[i].x, keypoints[i].y, params.patch_size);
@@ -59,10 +51,6 @@ vector<Keypoint> keypointDetection(const Image& gray_img, const ConfigParams& pa
 
     return keypoints;
 }
-
-// ============================================================================
-// DESCRIPTION (256-bit Rotated BRIEF / ORB)
-// ============================================================================
 
 vector<BinaryDescriptor> keypointDescriptor(const Image& gray_img,
                                             const vector<Keypoint>& keypoints,
@@ -77,9 +65,6 @@ vector<BinaryDescriptor> keypointDescriptor(const Image& gray_img,
     return descriptors;
 }
 
-// ============================================================================
-// MATCHING (Brute-Force Hamming Distance + Lowe's Ratio Test)
-// ============================================================================
 vector<Match> keypointMatching(const vector<BinaryDescriptor>& desc_left,
                                const vector<BinaryDescriptor>& desc_right,
                                const ConfigParams& params) {
@@ -108,7 +93,6 @@ vector<Match> keypointMatching(const vector<BinaryDescriptor>& desc_left,
             }
         }
 
-        // NOTE: Lowe's Ratio Test (best candidate is lot more better than second best)
         if (best_j != -1 && d1 < params.ratio_thresh * d2) {
             matches.push_back({i, best_j, d1});
         }
@@ -117,10 +101,6 @@ vector<Match> keypointMatching(const vector<BinaryDescriptor>& desc_left,
     return matches;
 }
 
-// ============================================================================
-// HOMOGRAPHY ESTIMATION (RANSAC + 4-Point DLT)
-// ============================================================================
-// NOTE: Homography * Right = Left
 Homography estimateHomography(const vector<Keypoint>& kp_left, const vector<Keypoint>& kp_right,
                               const vector<Match>& matches, const ConfigParams& params,
                               int& out_inliers) {
@@ -158,9 +138,6 @@ Homography estimateHomography(const vector<Keypoint>& kp_left, const vector<Keyp
     return best_H;
 }
 
-// ============================================================================
-// WARPING & BLENDING (Inverse Warping + Bilinear + Feathering)
-// ============================================================================
 void bilinear(const Image& img, double x, double y, uint8_t out_rgb[3]) {
     int x0 = floor(x);
     int y0 = floor(y);
@@ -176,7 +153,7 @@ void bilinear(const Image& img, double x, double y, uint8_t out_rgb[3]) {
     int idx11 = (x1 * img.width + y1) * 3;
 
     for (int c = 0; c < 3; ++c) {
-        // NOTE: Warping formula
+
         double val = (1.0 - wx) * (1.0 - wy) * img.data[idx00 + c] +
                      (1.0 - wx) * wy * img.data[idx01 + c] + wx * (1.0 - wy) * img.data[idx10 + c] +
                      wx * wy * img.data[idx11 + c];
@@ -185,7 +162,7 @@ void bilinear(const Image& img, double x, double y, uint8_t out_rgb[3]) {
 }
 
 Image warpAndBlend(const Image& left, const Image& right, const Homography& H) {
-    // NOTE: Project corners of the right image to find the bounding box
+
     double corners_r[4][2] = {{0.0, 0.0},
                               {0.0, right.width - 1.0},
                               {right.height - 1.0, 0.0},
@@ -247,7 +224,6 @@ Image warpAndBlend(const Image& left, const Image& right, const Homography& H) {
                 bilinear(right, rx, ry, right_rgb);
                 int left_idx = (lx * left.width + ly) * 3;
 
-                // Linear feathering weight based on horizontal distance to image borders
                 double dist_left = left.width - 1 - ly;
                 double dist_right = ry;
                 double alpha = dist_left / (dist_left + dist_right + 1e-6);
@@ -278,9 +254,6 @@ Image warpAndBlend(const Image& left, const Image& right, const Homography& H) {
     return panorama;
 }
 
-// ============================================================================
-// TOP-LEVEL V0 PIPELINE ENTRY POINT
-// ============================================================================
 Image run_v0_sequential(const Image& left, const Image& right, const ConfigParams& params,
                         Homography& out_H, TimeProcessing& timing) {
     CpuTimer timer;
@@ -308,14 +281,14 @@ Image run_v0_sequential(const Image& left, const Image& right, const ConfigParam
     timer.Stop();
     timing.descriptors_ms = timer.Elapsed();
 
-    // Stage 4: Descriptor Matching
+    // Stage 4: Feature Matching
     timer.Start();
     vector<Match> matches = keypointMatching(desc_left, desc_right, params);
     timer.Stop();
     timing.matching_ms = timer.Elapsed();
     timing.num_matches = matches.size();
 
-    // Stage 5: Homography Estimation (RANSAC)
+    // Stage 5: Homography Estimation
     timer.Start();
     out_H = estimateHomography(kp_left, kp_right, matches, params, timing.num_inliers);
     timer.Stop();

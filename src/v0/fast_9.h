@@ -1,8 +1,7 @@
 // ============================================================================
 // File:        fast_9.h
 // Author:      Dang Vo Hong Phuc (InfiniteVoidLoop)
-// Created:     2026-10-18 23:34:13
-// Description:  This is header file for FAST-9 keypoint detection algorithm.
+// Description: V0 CPU FAST-9 header.
 // ============================================================================
 
 #ifndef FAST_9_H

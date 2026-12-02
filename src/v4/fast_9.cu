@@ -1,8 +1,7 @@
 // ============================================================================
 // File:        fast_9.cu
 // Author:      Dang Vo Hong Phuc (InfiniteVoidLoop)
-// Created:     2026-11-23
-// Description: V4 Stage 2 stream-enabled FAST-9 keypoint detection.
+// Description: V4 stream-enabled Stage 2 FAST-9.
 // ============================================================================
 
 #include <cuda_runtime.h>
@@ -41,7 +40,6 @@ __global__ void fastCornerKernel(const uint8_t* gray, float* score_map, int widt
     int high_thresh = center_val + threshold;
     int low_thresh = center_val - threshold;
 
-    // Compass pre-test 1 (Vertical: Top p0 & Bottom p8)
     int p0 = gray[(x - 3) * width + y];
     int p8 = gray[(x + 3) * width + y];
     bool v_bright = (p0 > high_thresh || p8 > high_thresh);
@@ -51,7 +49,6 @@ __global__ void fastCornerKernel(const uint8_t* gray, float* score_map, int widt
         return;
     }
 
-    // Compass pre-test 2 (Horizontal: Right p4 & Left p12)
     int p4 = gray[x * width + (y + 3)];
     int p12 = gray[x * width + (y - 3)];
     bool h_bright = (p4 > high_thresh || p12 > high_thresh);
@@ -103,7 +100,6 @@ __global__ void fastCornerKernel(const uint8_t* gray, float* score_map, int widt
     score_map[x * width + y] = score;
 }
 
-// Sparse kernel (>98% pixels have score <= 0): early-exit before neighborhood reads
 __global__ void nmsKernel(const float* score_map, int width, int height, int nms_window,
                           Keypoint* candidates, int* num_candidates, int max_candidates) {
     int y = blockIdx.x * blockDim.x + threadIdx.x;
@@ -222,4 +218,4 @@ int finalizeKeypoints(const uint8_t* d_gray, Keypoint* d_candidates, int num_can
     return num_kept;
 }
 
-}  // namespace v4
+}

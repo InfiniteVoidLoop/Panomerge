@@ -1,8 +1,7 @@
 // ============================================================================
 // File:        brief.h
 // Author:      Dang Vo Hong Phuc (InfiniteVoidLoop)
-// // Created:     2026-10-19 08:30:06
-// Description: This is header file for BRIEF descriptor algorithm.
+// Description: V0 CPU BRIEF and matching header.
 // ============================================================================
 
 #ifndef BRIEF_H

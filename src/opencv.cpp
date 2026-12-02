@@ -1,7 +1,7 @@
 // ============================================================================
 // File:        opencv.cpp
 // Author:      Dang Vo Hong Phuc (InfiniteVoidLoop)
-// Description: OpenCV baseline comparison implementation
+// Description: OpenCV reference stitching implementation.
 // ============================================================================
 
 #include "opencv.h"
@@ -38,7 +38,6 @@ Image run_opencv(const Image& left, const Image& right, const ConfigParams& para
 
     auto t_start = chrono::high_resolution_clock::now();
 
-    // 1. Detect and compute ORB features
     Ptr<ORB> orb = ORB::create(params.max_keypoints);
     vector<KeyPoint> kp_l, kp_r;
     Mat desc_l, desc_r;
@@ -48,7 +47,6 @@ Image run_opencv(const Image& left, const Image& right, const ConfigParams& para
     stats.num_kp_left = kp_l.size();
     stats.num_kp_right = kp_r.size();
 
-    // 2. Feature Matching (BFMatcher + Lowe's Ratio Test)
     BFMatcher matcher(NORM_HAMMING);
     vector<vector<DMatch>> knn_matches;
     matcher.knnMatch(desc_r, desc_l, knn_matches, 2);
@@ -62,7 +60,6 @@ Image run_opencv(const Image& left, const Image& right, const ConfigParams& para
     }
     stats.num_matches = pts_r.size();
 
-    // 3. RANSAC Homography
     vector<uchar> inliers_mask;
     Mat H_cv = findHomography(pts_r, pts_l, RANSAC, params.ransac_inlier_thresh, inliers_mask);
     stats.num_inliers = countNonZero(inliers_mask);
@@ -80,9 +77,6 @@ Image run_opencv(const Image& left, const Image& right, const ConfigParams& para
         }
     }
 
-    // 4. Compute 4-Corner Transfer Error between V0 and OpenCV
-    // In V0: (row x, col y). In OpenCV: (col u, row v).
-    // Convert V0 H to OpenCV frame: H_v0_cv = P * H_v0 * P
     double H_v0_in_cv[3][3] = {
         {H_v0.data[4], H_v0.data[3], H_v0.data[5]},
         {H_v0.data[1], H_v0.data[0], H_v0.data[2]},
@@ -117,8 +111,6 @@ Image run_opencv(const Image& left, const Image& right, const ConfigParams& para
     }
     stats.avg_corner_error = sum_err / 4.0;
 
-    // 5. Warp and blend panorama with OpenCV
-    // Project right corners to find canvas bounds
     vector<Point2f> r_corners = {
         Point2f(0, 0), Point2f(W - 1, 0), Point2f(0, H - 1), Point2f(W - 1, H - 1)
     };

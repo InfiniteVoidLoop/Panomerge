@@ -1,8 +1,7 @@
 // ============================================================================
 // File:        v4_optimized.cu
 // Author:      Dang Vo Hong Phuc (InfiniteVoidLoop)
-// Created:     2026-11-23
-// Description: V4 GPU pipeline (V2 kernels + V3 pinned memory + CUDA streams).
+// Description: V4 multi-stream CUDA pipeline.
 // ============================================================================
 
 #include <cuda_runtime.h>
@@ -55,7 +54,6 @@ Image run_v4_optimized(const Image& left, const Image& right, const ConfigParams
     int max_kept = params.max_keypoints;
     int num_iters = params.ransac_iterations;
 
-    // Pinned host buffers (required for cudaMemcpyAsync)
     BriefPair* h_patterns = nullptr;
     Homography* h_best_H = nullptr;
     int* h_best_inliers = nullptr;
@@ -69,7 +67,6 @@ Image run_v4_optimized(const Image& left, const Image& right, const ConfigParams
     CHECK_CUDA(cudaMallocHost(&h_num_cand_right, sizeof(int)));
     memcpy(h_patterns, h_patterns_vec.data(), pattern_bytes);
 
-    // Separate per-stream device scratch buffers so Left & Right run concurrently
     uint8_t *d_rgb_left = nullptr, *d_rgb_right = nullptr;
     uint8_t *d_blur_left = nullptr, *d_blur_right = nullptr;
 
@@ -110,7 +107,6 @@ Image run_v4_optimized(const Image& left, const Image& right, const ConfigParams
     CHECK_CUDA(cudaMalloc(&d_best_H, sizeof(Homography)));
     CHECK_CUDA(cudaMalloc(&d_best_inliers, sizeof(int)));
 
-    // Create 4 CUDA streams and 3 split-point events so stages sum cleanly to total time
     cudaStream_t streams[NUM_STREAMS];
     for (int i = 0; i < NUM_STREAMS; ++i) {
         CHECK_CUDA(cudaStreamCreate(&streams[i]));
@@ -120,12 +116,10 @@ Image run_v4_optimized(const Image& left, const Image& right, const ConfigParams
     CHECK_CUDA(cudaEventCreate(&ev_s1_end));
     CHECK_CUDA(cudaEventCreate(&ev_warp_end));
 
-    // Pre-allocate pinned output panorama buffer before Phase 1 starts
     Image panorama(left.width * 3, left.height, 3, true);
 
-    // =========================================================================
-    // PHASE 1: Dual-Stream Left & Right (H2D + Stage 1 + Stage 2 FAST-9 & NMS)
-    // =========================================================================
+    // Phase 1: Dual-Stream H2D + Stage 1 + Stage 2
+
     gpu_timer.Start();
 
     v4::uploadBlurKernel(h_blur_kernel.data(), params.filter_width);
@@ -133,7 +127,6 @@ Image run_v4_optimized(const Image& left, const Image& right, const ConfigParams
     CHECK_CUDA(cudaMemset(d_num_cand_left, 0, sizeof(int)));
     CHECK_CUDA(cudaMemset(d_num_cand_right, 0, sizeof(int)));
 
-    // Stream 0: Left image (H2D -> Stage 1 -> Stage 2)
     CHECK_CUDA(
         cudaMemcpyAsync(d_rgb_left, left.data, left_rgb_bytes, cudaMemcpyHostToDevice, streams[0]));
     CHECK_CUDA(cudaEventRecord(ev_h2d_end, streams[0]));
@@ -144,7 +137,6 @@ Image run_v4_optimized(const Image& left, const Image& right, const ConfigParams
                               h_num_cand_left, max_cand_left, left.width, left.height, params,
                               streams[0]);
 
-    // Stream 1: Right image (H2D -> Stage 1 -> Stage 2)
     CHECK_CUDA(cudaMemcpyAsync(d_rgb_right, right.data, right_rgb_bytes, cudaMemcpyHostToDevice,
                                streams[1]));
     v4::preprocessing(d_rgb_right, d_blur_right, right.width, right.height, params.filter_width,
@@ -162,9 +154,8 @@ Image run_v4_optimized(const Image& left, const Image& right, const ConfigParams
     timing.preprocess_ms = elapsedMs(ev_h2d_end, ev_s1_end);
     timing.keypoints_ms = elapsedMs(ev_s1_end, gpu_timer.stop);
 
-    // =========================================================================
-    // PHASE 2: Stage 2b Finalize (Top-K + Orientation) + Stages 3, 4, 5
-    // =========================================================================
+    // Phase 2: Stage 2 Finalize + Stages 3-5
+
     gpu_timer.Start();
     int num_kp_left = v4::finalizeKeypoints(d_blur_left, d_kp_left, *h_num_cand_left, max_cand_left,
                                             left.width, left.height, params);
@@ -175,7 +166,7 @@ Image run_v4_optimized(const Image& left, const Image& right, const ConfigParams
     timing.num_kp_left = num_kp_left;
     timing.num_kp_right = num_kp_right;
 
-    // Stage 3 (GPU): Feature Description (256-bit Rotated BRIEF)
+    // Stage 3: Feature Description
     gpu_timer.Start();
     v1::keypointDescriptor(d_blur_left, d_kp_left, num_kp_left, left.width, left.height, d_patterns,
                            d_desc_left);
@@ -184,7 +175,7 @@ Image run_v4_optimized(const Image& left, const Image& right, const ConfigParams
     gpu_timer.Stop();
     timing.descriptors_ms = gpu_timer.Elapsed();
 
-    // Stage 4 (GPU): Feature Matching (Brute-Force Hamming + Lowe's Ratio Test)
+    // Stage 4: Feature Matching
     gpu_timer.Start();
     int num_matches = v1::keypointMatching(d_desc_left, num_kp_left, d_desc_right, num_kp_right,
                                            params.ratio_thresh, d_matches, d_num_matches);
@@ -192,7 +183,7 @@ Image run_v4_optimized(const Image& left, const Image& right, const ConfigParams
     timing.matching_ms = gpu_timer.Elapsed();
     timing.num_matches = num_matches;
 
-    // Stage 5 (GPU): Homography Estimation (GPU-side cuRAND RANSAC + 4-Point DLT)
+    // Stage 5: Homography Estimation
     gpu_timer.Start();
     v1::estimateHomography(d_kp_left, d_kp_right, d_matches, num_matches, params.random_seed,
                            num_iters, params.ransac_inlier_thresh, d_cand_H, d_inlier_counts,
@@ -200,7 +191,6 @@ Image run_v4_optimized(const Image& left, const Image& right, const ConfigParams
     gpu_timer.Stop();
     timing.homography_ms = gpu_timer.Elapsed();
 
-    // Pinned D2H copy of estimated Homography & inlier count
     gpu_timer.Start();
     CHECK_CUDA(cudaMemcpy(h_best_H, d_best_H, sizeof(Homography), cudaMemcpyDeviceToHost));
     CHECK_CUDA(cudaMemcpy(h_best_inliers, d_best_inliers, sizeof(int), cudaMemcpyDeviceToHost));
@@ -209,9 +199,8 @@ Image run_v4_optimized(const Image& left, const Image& right, const ConfigParams
     out_H = *h_best_H;
     timing.num_inliers = *h_best_inliers;
 
-    // =========================================================================
-    // PHASE 3: 4-Stream Chunked Stage 6 Warping + Async D2H Panorama Overlap
-    // =========================================================================
+    // Phase 3: 4-Stream Stage 6 Warping & Blending + D2H
+
     Homography H_inv;
     if (!v1::invertHomography(out_H, H_inv)) {
         timing.warping_ms = 0.0;

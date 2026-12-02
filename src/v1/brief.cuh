@@ -1,8 +1,7 @@
 // ============================================================================
 // File:        brief.cuh
 // Author:      Dang Vo Hong Phuc (InfiniteVoidLoop)
-// Created:     2026-11-18
-// Description: V1 CUDA header for Stage 3 Feature Description (256-bit Rotated BRIEF).
+// Description: V1 CUDA Stage 3 BRIEF header.
 // ============================================================================
 
 #ifndef V1_BRIEF_CUH
@@ -21,6 +20,6 @@ void keypointDescriptor(const uint8_t* d_gray, const Keypoint* d_keypoints, int 
                         int width, int height, const BriefPair* d_patterns,
                         BinaryDescriptor* d_descriptors);
 
-}  // namespace v1
+}
 
-#endif  // V1_BRIEF_CUH
+#endif

@@ -1,8 +1,7 @@
 // ============================================================================
 // File:        preprocessing.cu
 // Author:      Dang Vo Hong Phuc (InfiniteVoidLoop)
-// Created:     2026-11-19
-// Description: V2 Stage 1 fused RGB-to-Gray + Box Blur (shared tile, constant weights).
+// Description: V2 CUDA Stage 1 fused preprocessing.
 // ============================================================================
 
 #include <cuda_runtime.h>
@@ -16,9 +15,8 @@ using namespace std;
 
 namespace v2 {
 
-__constant__ float c_blur_kernel[49];  // Supports up to 7x7 filter
+__constant__ float c_blur_kernel[49];
 
-// Block (16, 16) + halo up to radius 3 => max tile width 22
 __global__ void preprocessKernel(const uint8_t* rgb, uint8_t* blurred, int width, int height,
                                  int kernel_size) {
     __shared__ uint8_t s_gray[22][22];
@@ -33,7 +31,6 @@ __global__ void preprocessKernel(const uint8_t* rgb, uint8_t* blurred, int width
     int tid = threadIdx.y * blockDim.x + threadIdx.x;
     int num_threads = blockDim.x * blockDim.y;
 
-    // Load shared tile directly from RGB global memory and fuse RGB -> Grayscale
     for (int i = tid; i < tile_size; i += num_threads) {
         int ty = i / tile_w;
         int tx = i % tile_w;
@@ -87,4 +84,4 @@ void preprocessing(const uint8_t* d_rgb, uint8_t* d_blurred, int width, int heig
     CHECK_CUDA(cudaGetLastError());
 }
 
-}  // namespace v2
+}

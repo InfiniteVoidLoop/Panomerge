@@ -1,8 +1,7 @@
 // ============================================================================
 // File:        warp_blend.cu
 // Author:      Dang Vo Hong Phuc (InfiniteVoidLoop)
-// Created:     2026-11-23
-// Description: V4 Stage 6 row-range streamed warping and blending.
+// Description: V4 stream-enabled Stage 6 warping.
 // ============================================================================
 
 #include <cuda_runtime.h>
@@ -134,4 +133,4 @@ void warpAndBlendRange(const uint8_t* d_left, int left_w, int left_h, const uint
     CHECK_CUDA(cudaGetLastError());
 }
 
-}  // namespace v4
+}

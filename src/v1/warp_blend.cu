@@ -1,8 +1,7 @@
 // ============================================================================
 // File:        warp_blend.cu
 // Author:      Dang Vo Hong Phuc (InfiniteVoidLoop)
-// Created:     2026-11-18
-// Description: V1 CUDA implementation of Stage 6 Inverse Warping & Linear Feathering.
+// Description: V1 CUDA Stage 6 warping and blending.
 // ============================================================================
 
 #include <cuda_runtime.h>
@@ -161,4 +160,4 @@ void warpAndBlend(const uint8_t* d_left, int left_w, int left_h, const uint8_t* 
     CHECK_CUDA(cudaGetLastError());
 }
 
-}  // namespace v1
+}

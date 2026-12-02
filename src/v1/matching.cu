@@ -1,8 +1,7 @@
 // ============================================================================
 // File:        matching.cu
 // Author:      Dang Vo Hong Phuc (InfiniteVoidLoop)
-// Created:     2026-11-18
-// Description: V1 CUDA implementation of Stage 4 Feature Matching on global memory.
+// Description: V1 CUDA Stage 4 feature matching.
 // ============================================================================
 
 #include <cuda_runtime.h>
@@ -39,7 +38,6 @@ __global__ void matchKernel(const BinaryDescriptor* desc_left, int num_left,
         }
     }
 
-    // NOTE: Lowe's Ratio Test; append valid matches directly with atomicAdd
     if (best_j != -1 && d1 < ratio_thresh * d2) {
         int out_idx = atomicAdd(num_matches, 1);
         matches[out_idx].idx_a = i;
@@ -69,4 +67,4 @@ int keypointMatching(const BinaryDescriptor* d_desc_left, int num_left,
     return num_matches;
 }
 
-}  // namespace v1
+}

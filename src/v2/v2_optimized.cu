@@ -1,8 +1,7 @@
 // ============================================================================
 // File:        v2_optimized.cu
 // Author:      Dang Vo Hong Phuc (InfiniteVoidLoop)
-// Created:     2026-11-19
-// Description: V2 GPU pipeline (kernel optimizations, pageable host memory).
+// Description: V2 kernel-optimized CUDA pipeline.
 // ============================================================================
 
 #include <cuda_runtime.h>
@@ -46,7 +45,6 @@ Image run_v2_optimized(const Image& left, const Image& right, const ConfigParams
     int max_kept = params.max_keypoints;
     int num_iters = params.ransac_iterations;
 
-    // Allocate device memory (d_gray_tmp_* and d_blur_kernel eliminated by Stage 1 fusion/constant)
     uint8_t *d_rgb_left = nullptr, *d_rgb_right = nullptr;
     uint8_t *d_blur_left = nullptr, *d_blur_right = nullptr;
 
@@ -89,7 +87,6 @@ Image run_v2_optimized(const Image& left, const Image& right, const ConfigParams
     CHECK_CUDA(cudaMalloc(&d_best_H, sizeof(Homography)));
     CHECK_CUDA(cudaMalloc(&d_best_inliers, sizeof(int)));
 
-    // Pageable H2D transfers + constant blur kernel upload
     gpu_timer.Start();
     CHECK_CUDA(cudaMemcpy(d_rgb_left, left.data, left_rgb_bytes, cudaMemcpyHostToDevice));
     CHECK_CUDA(cudaMemcpy(d_rgb_right, right.data, right_rgb_bytes, cudaMemcpyHostToDevice));
@@ -98,14 +95,14 @@ Image run_v2_optimized(const Image& left, const Image& right, const ConfigParams
     gpu_timer.Stop();
     timing.transfer_ms = gpu_timer.Elapsed();
 
-    // Stage 1 (GPU): Fused RGB -> Grayscale + Shared-Tile 2D Box Blur
+    // Stage 1: Preprocessing
     gpu_timer.Start();
     v2::preprocessing(d_rgb_left, d_blur_left, left.width, left.height, params.filter_width);
     v2::preprocessing(d_rgb_right, d_blur_right, right.width, right.height, params.filter_width);
     gpu_timer.Stop();
     timing.preprocess_ms = gpu_timer.Elapsed();
 
-    // Stage 2 (GPU): FAST-9 + NMS + Top-K + Orientation (shared with V1)
+    // Stage 2: Keypoint Detection
     gpu_timer.Start();
     int num_kp_left = v1::keypointDetection(d_blur_left, d_score_map, d_kp_left, d_num_candidates,
                                             max_candidates, left.width, left.height, params);
@@ -116,7 +113,7 @@ Image run_v2_optimized(const Image& left, const Image& right, const ConfigParams
     timing.num_kp_left = num_kp_left;
     timing.num_kp_right = num_kp_right;
 
-    // Stage 3 (GPU): Feature Description (256-bit Rotated BRIEF)
+    // Stage 3: Feature Description
     gpu_timer.Start();
     v1::keypointDescriptor(d_blur_left, d_kp_left, num_kp_left, left.width, left.height,
                            d_patterns, d_desc_left);
@@ -125,7 +122,7 @@ Image run_v2_optimized(const Image& left, const Image& right, const ConfigParams
     gpu_timer.Stop();
     timing.descriptors_ms = gpu_timer.Elapsed();
 
-    // Stage 4 (GPU): Feature Matching (Brute-Force Hamming + Lowe's Ratio Test)
+    // Stage 4: Feature Matching
     gpu_timer.Start();
     int num_matches = v1::keypointMatching(d_desc_left, num_kp_left, d_desc_right, num_kp_right,
                                            params.ratio_thresh, d_matches, d_num_matches);
@@ -133,7 +130,7 @@ Image run_v2_optimized(const Image& left, const Image& right, const ConfigParams
     timing.matching_ms = gpu_timer.Elapsed();
     timing.num_matches = num_matches;
 
-    // Stage 5 (GPU): Homography Estimation (GPU-side RANSAC Sampling + 4-Point DLT)
+    // Stage 5: Homography Estimation
     gpu_timer.Start();
     v1::estimateHomography(d_kp_left, d_kp_right, d_matches, num_matches, params.random_seed,
                            num_iters, params.ransac_inlier_thresh, d_cand_H, d_inlier_counts,
@@ -141,7 +138,6 @@ Image run_v2_optimized(const Image& left, const Image& right, const ConfigParams
     gpu_timer.Stop();
     timing.homography_ms = gpu_timer.Elapsed();
 
-    // Pageable D2H copy of estimated Homography & inlier count
     int best_inliers = 0;
     gpu_timer.Start();
     CHECK_CUDA(cudaMemcpy(&out_H, d_best_H, sizeof(Homography), cudaMemcpyDeviceToHost));
@@ -150,7 +146,7 @@ Image run_v2_optimized(const Image& left, const Image& right, const ConfigParams
     timing.transfer_ms += gpu_timer.Elapsed();
     timing.num_inliers = best_inliers;
 
-    // Stage 6 (GPU): Constant-Cache FP32 H_inv + Single Reciprocal Warping & Blending
+    // Stage 6: Warping & Blending
     Homography H_inv;
     Image panorama;
     if (!v1::invertHomography(out_H, H_inv)) {
