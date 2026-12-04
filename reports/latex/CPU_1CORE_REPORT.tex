@@ -1177,17 +1177,17 @@ To compare pure kernel speed at the same laptop GPU thermal/clock state, Table~\
     \toprule
     \textbf{Pipeline Stage} & \textbf{V1 Avg} & \textbf{V2 Avg} & \textbf{V1 Min} & \textbf{V2 Min} & \textbf{V2 vs V1 (Avg)} \\
     \midrule
-    \textbf{Stage 1: Preprocessing} & 5.396 & \textbf{3.207} & 4.614 & \textbf{3.062} & \textbf{1.68$\times$} \\
-    Stage 2: Keypoint Detection & 4.546 & 4.238 & 3.908 & 3.813 & 1.07$\times$ \\
-    Stage 3: BRIEF Description & 0.584 & 0.575 & 0.559 & 0.565 & 1.02$\times$ \\
-    Stage 4: Feature Matching & 0.341 & 0.400 & 0.312 & 0.351 & 0.85$\times$ \\
-    Stage 5: Homography (RANSAC) & 0.491 & 0.594 & 0.469 & 0.530 & 0.83$\times$ \\
-    Stage 6: Warping \& Blending & 2.551 & 2.574 & 2.105 & 2.492 & 0.99$\times$ \\
+    \textbf{Stage 1: Preprocessing} & 5.438 & \textbf{2.777} & 5.105 & \textbf{2.601} & \textbf{1.96$\times$} \\
+    Stage 2: Keypoint Detection & 2.408 & 2.316 & 2.272 & 2.157 & 1.04$\times$ \\
+    Stage 3: BRIEF Description & 0.558 & 0.553 & 0.552 & 0.548 & 1.01$\times$ \\
+    Stage 4: Feature Matching & 0.332 & 0.302 & 0.311 & 0.296 & 1.10$\times$ \\
+    Stage 5: Homography (RANSAC) & 0.519 & 0.446 & 0.476 & 0.444 & 1.16$\times$ \\
+    Stage 6: Warping \& Blending & 2.543 & 2.063 & 2.191 & 2.006 & 1.23$\times$ \\
     \midrule
-    \textbf{Kernel Total (Stages 1--6)} & 13.909 & \textbf{11.588} & 11.967 & \textbf{10.813} & \textbf{1.20$\times$} \\
-    Host--Device Transfer (Pageable) & 28.900 & 29.874 & 27.231 & 26.158 & \textit{(72.1\% of V2)} \\
+    \textbf{Kernel Total (Stages 1--6)} & 11.798 & \textbf{8.457} & 10.907 & \textbf{8.052} & \textbf{1.40$\times$} \\
+    Host--Device Transfer (Pageable) & 26.690 & 26.436 & 25.386 & 24.865 & \textit{(75.8\% of V2)} \\
     \midrule
-    \textbf{Total Pipeline Time} & \textbf{42.809} & \textbf{41.463} & \textbf{39.719} & \textbf{37.272} & \textbf{1.03$\times$} \\
+    \textbf{Total Pipeline Time} & \textbf{38.488} & \textbf{34.893} & \textbf{37.442} & \textbf{33.390} & \textbf{1.10$\times$} \\
     \bottomrule
   \end{tabular}
 \end{table}
@@ -1200,7 +1200,7 @@ To compare pure kernel speed at the same laptop GPU thermal/clock state, Table~\
       bar width=15pt,
       width=0.80\textwidth,
       height=4.0cm,
-      ymin=0, ymax=18,
+      ymin=0, ymax=15,
       ylabel={Stage Time at 4K (ms)},
       symbolic x coords={Stage 1: Preprocess, Stages 2--6 (Shared), Total Kernels (1--6)},
       xtick=data,
@@ -1214,15 +1214,15 @@ To compare pure kernel speed at the same laptop GPU thermal/clock state, Table~\
       label style={font=\footnotesize}
     ]
       \addplot[fill=warmorange!80, draw=warmorange!90!black] coordinates {
-        (Stage 1: Preprocess,5.396) (Stages 2--6 (Shared),8.513) (Total Kernels (1--6),13.909)
+        (Stage 1: Preprocess,5.438) (Stages 2--6 (Shared),6.360) (Total Kernels (1--6),11.798)
       };
       \addplot[fill=accentblue!85, draw=navyblue] coordinates {
-        (Stage 1: Preprocess,3.207) (Stages 2--6 (Shared),8.381) (Total Kernels (1--6),11.588)
+        (Stage 1: Preprocess,2.777) (Stages 2--6 (Shared),5.680) (Total Kernels (1--6),8.457)
       };
       \legend{V1 (Basic Kernels), V2 (Fused Stage 1)}
     \end{axis}
   \end{tikzpicture}
-  \caption{Back-to-back 4K GPU compute reduction (V1 vs V2). Stage 1 drops \textbf{1.68$\times$} (5.40 $\to$ 3.21 ms), reducing total kernel time \textbf{1.20$\times$} (13.91 $\to$ 11.59 ms).}
+  \caption{Back-to-back 4K GPU compute reduction (V1 vs V2). Stage 1 drops \textbf{1.96$\times$} (5.44 $\to$ 2.78 ms), reducing total kernel time \textbf{1.40$\times$} (11.80 $\to$ 8.46 ms).}
   \label{fig:v2_stage_compare}
 \end{figure}
 
@@ -1455,23 +1455,23 @@ Figure~\ref{fig:v3_scaling} compares Host--Device transfer time and total runtim
 
 \begin{table}[H]
   \centering
-  \caption{V3 per-stage runtime (ms) at 4K (\texttt{site1\_outdoor/4k}, \texttt{-{}-runs 5}) and \texttt{nsys} kernel share.}
+  \caption{V3 per-stage runtime (ms) at 4K (\texttt{site1\_outdoor/4k}, \texttt{-{}-runs 5}).}
   \label{tab:v3_4k_stages}
   \scriptsize
   \setlength{\tabcolsep}{4pt}
-  \begin{tabular}{@{} l r r r l @{}}
+  \begin{tabular}{@{} l r r r @{}}
     \toprule
-    \textbf{Pipeline Stage} & \textbf{V3 Avg} & \textbf{V3 Min} & \textbf{V3 Share} & \textbf{V3 \texttt{nsys} (6 Runs)} \\
+    \textbf{Pipeline Stage} & \textbf{V3 Avg (ms)} & \textbf{V3 Min (ms)} & \textbf{V3 Share} \\
     \midrule
-    Stage 1: Preprocessing (fused) & 3.049 & 2.911 & 12.56\% & 19.189 ms (34.0\% of kernels) \\
-    Stage 2: Keypoint Detection & 4.176 & 2.953 & 17.21\% & 16.581 ms (29.4\% of kernels) \\
-    Stage 3: BRIEF Description & 0.561 & 0.555 & 2.31\% & 3.384 ms (6.0\% of kernels) \\
-    Stage 4: Feature Matching & 0.368 & 0.297 & 1.52\% & 2.119 ms (3.8\% of kernels) \\
-    Stage 5: Homography (RANSAC) & 1.098 & 0.513 & 4.52\% & 3.079 ms (5.5\% of kernels) \\
-    Stage 6: Warping \& Blending & 2.405 & 1.924 & 9.91\% & 12.048 ms (21.4\% of kernels) \\
-    Host--Device Transfer (Pinned) & \textbf{12.611} & \textbf{10.104} & \textbf{51.96\%} & \textbf{74.800 ms} (57.0\% of GPU work) \\
+    Stage 1: Preprocessing (fused) & 3.385 & 2.499 & 17.38\% \\
+    Stage 2: Keypoint Detection & 2.552 & 2.095 & 13.11\% \\
+    Stage 3: BRIEF Description & 0.562 & 0.545 & 2.89\% \\
+    Stage 4: Feature Matching & 0.347 & 0.286 & 1.78\% \\
+    Stage 5: Homography (RANSAC) & 0.490 & 0.427 & 2.52\% \\
+    Stage 6: Warping \& Blending & 2.307 & 1.977 & 11.85\% \\
+    Host--Device Transfer (Pinned) & \textbf{9.828} & \textbf{9.558} & \textbf{50.47\%} \\
     \midrule
-    \textbf{Total Pipeline Time} & \textbf{24.269} & \textbf{20.860} & \textbf{100.00\%} & \textbf{131.200 ms} (56.4 kern + 74.8 copy) \\
+    \textbf{Total Pipeline Time} & \textbf{19.472} & \textbf{17.838} & \textbf{100.00\%} \\
     \bottomrule
   \end{tabular}
 \end{table}
@@ -1660,7 +1660,7 @@ Table~\ref{tab:final_summary} summarizes the complete measure--optimize--verify 
 
 \begin{table}[H]
   \centering
-  \caption{Complete incremental progression from V0 to V4 at 4K (\texttt{site1\_outdoor/4k}, \texttt{-{}-runs 5}).}
+  \caption{Complete single-session incremental progression from V0 to V4 at 4K (\texttt{site1\_outdoor/4k}, \texttt{-{}-runs 5}).}
   \label{tab:final_summary}
   \scriptsize
   \setlength{\tabcolsep}{4pt}
@@ -1668,16 +1668,16 @@ Table~\ref{tab:final_summary} summarizes the complete measure--optimize--verify 
     \toprule
     \textbf{Version} & \textbf{Primary Optimization} & \textbf{4K Avg (ms)} & \textbf{vs Prev.} & \textbf{vs V0} \\
     \midrule
-    \textbf{V0} & Single-threaded C++17 CPU baseline & 1714.270 & --- & 1.00$\times$ \\
-    \textbf{V1} & Basic CUDA GPU port (all 6 stages + \texttt{cuRAND}) & 49.177 & 34.86$\times$ & 34.86$\times$ \\
-    \textbf{V2} & Stage~1 kernel optimization (fusion, $22 \times 22$ shared halo tile, constant weights) & 35.596 & 1.38$\times$ & 48.16$\times$ \\
-    \textbf{V3} & Direct pinned host memory (\texttt{cudaMallocHost}, 2.77$\times$ faster PCIe copies) & 24.269 & 1.47$\times$ & 70.64$\times$ \\
-    \textbf{V4} & Multi-stream overlap (dual-stream L/R + 4-strip Stage~6/D2H) & \textbf{19.370} & \textbf{1.25$\times$} & \textbf{88.50$\times$} \\
+    \textbf{V0} & Single-threaded C++17 CPU baseline & 1959.672 & --- & 1.00$\times$ \\
+    \textbf{V1} & Basic CUDA GPU port (all 6 stages + 4-pt FAST-9 + \texttt{cuRAND}) & 38.488 & 50.92$\times$ & 50.92$\times$ \\
+    \textbf{V2} & Stage~1 kernel optimization (fusion, $22 \times 22$ shared halo tile, constant weights) & 34.893 & 1.10$\times$ & 56.16$\times$ \\
+    \textbf{V3} & Direct pinned host memory (\texttt{cudaMallocHost}, 2.69$\times$ faster PCIe copies) & 19.472 & 1.79$\times$ & 100.64$\times$ \\
+    \textbf{V4} & Multi-stream overlap (dual-stream L/R + 4-strip Stage~6/D2H) & \textbf{15.819} & \textbf{1.23$\times$} & \textbf{123.88$\times$} \\
     \bottomrule
   \end{tabularx}
 \end{table}
 
-Starting from a single-threaded CPU baseline taking \textbf{1.71 seconds} per 4K image pair, our incremental CUDA engineering---moving all six stages to GPU (V1), optimizing pixel-level kernels with fusion, shared memory, and constant memory (V2), accelerating PCIe transfers with direct pinned memory (V3), and overlapping Copy Engine and Compute Engine execution with CUDA streams for an overall throughput boost (V4)---reduced 4K stitching to \textbf{19.370 ms} (\textbf{18.221 ms} min, \textbf{88.50$\times$} over V0 and \textbf{16.29$\times$} over OpenCV), 1080p to \textbf{6.406 ms} (\textbf{77.25$\times$} over V0), and 720p down to \textbf{2.338--4.764 ms}.
+Starting from a single-threaded CPU baseline taking \textbf{1.96 seconds} per 4K image pair, our incremental CUDA engineering---moving all six stages to GPU (V1), optimizing Stage~1 with kernel fusion, shared memory, and constant memory (V2), accelerating PCIe transfers with direct pinned memory (V3), and overlapping Copy Engine and Compute Engine execution with 4 CUDA streams (V4)---reduced 4K stitching to \textbf{15.819 ms} (\textbf{15.290 ms} min, \textbf{123.88$\times$} over V0, \textbf{>63 FPS}).
 
 \subsection*{References and AI Tool Declaration}
 \begin{itemize}[leftmargin=1.8em, itemsep=1pt]

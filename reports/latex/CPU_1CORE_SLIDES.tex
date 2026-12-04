@@ -1,0 +1,854 @@
+% ============================================================================
+% CSC14120 Parallel Programming - Final Project Presentation Slides (16:9)
+% Team: CPU_1Core | Student: Dang Vo Hong Phuc (23120155)
+% ============================================================================
+\documentclass[aspectratio=169,12pt]{beamer}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usetikzlibrary{arrows.meta, positioning}
+
+\definecolor{navyblue}{RGB}{20, 48, 88}
+\definecolor{accentblue}{RGB}{37, 99, 175}
+\definecolor{softblue}{RGB}{236, 243, 252}
+\definecolor{tealgreen}{RGB}{15, 118, 110}
+\definecolor{warmorange}{RGB}{194, 82, 22}
+\definecolor{slatetext}{RGB}{45, 55, 72}
+
+\usetheme{Madrid}
+\usecolortheme{default}
+\setbeamercolor{palette primary}{bg=navyblue, fg=white}
+\setbeamercolor{palette secondary}{bg=accentblue, fg=white}
+\setbeamercolor{palette tertiary}{bg=navyblue, fg=white}
+\setbeamercolor{structure}{fg=navyblue}
+\setbeamercolor{title}{fg=white, bg=navyblue}
+\setbeamercolor{frametitle}{fg=white, bg=navyblue}
+\setbeamercolor{normal text}{fg=slatetext}
+\setbeamercolor{block title}{bg=accentblue, fg=white}
+\setbeamercolor{block body}{bg=softblue, fg=slatetext}
+\setbeamercolor{block title alerted}{bg=warmorange, fg=white}
+\setbeamercolor{block body alerted}{bg=warmorange!10, fg=slatetext}
+\setbeamercolor{block title example}{bg=tealgreen, fg=white}
+\setbeamercolor{block body example}{bg=tealgreen!10, fg=slatetext}
+
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{blocks}[rounded][shadow=false]
+\setbeamertemplate{itemize items}[circle]
+\setbeamertemplate{enumerate items}[default]
+
+\title[Panorama Image Stitching on CUDA]{Panorama Image Stitching on CUDA (V0 \texorpdfstring{$\to$}{->} V4)}
+\subtitle{CSC14120 --- Parallel Programming Final Project}
+\author[CPU\_1Core (23120155)]{%
+  \textbf{Team CPU\_1Core}: Dang Vo Hong Phuc (\texttt{23120155})\\[4pt]
+  \small Instructors: ThS. Pham Trong Nghia, CN. Nguyen Thanh Tinh
+}
+\institute[FIT-HCMUS]{VNU-HCM University of Science --- Faculty of Information Technology}
+\date{December 2026}
+
+\begin{document}
+
+% ============================================================================
+% SLIDE 1: TITLE
+% ============================================================================
+\begin{frame}[plain]
+  \titlepage
+\end{frame}
+
+% ============================================================================
+% SLIDE 2: OUTLINE
+% ============================================================================
+\begin{frame}{Presentation Outline}
+  \vspace{0.3cm}
+  \large
+  \begin{enumerate}
+    \setlength\itemsep{14pt}
+    \item \textbf{Problem Overview \& Approach} \hfill {\normalsize\color{accentblue}(4--6 min)}
+    \item \textbf{Implementation \& Live Demo} \hfill {\normalsize\color{accentblue}(6--9 min)}
+    \item \textbf{Key Optimizations (V2, V3, V4)} \hfill {\normalsize\color{tealgreen}(4--6 min)}
+    \item \textbf{Performance Results, Gallery \& Lessons} \hfill {\normalsize\color{warmorange}(6--9 min)}
+  \end{enumerate}
+\end{frame}
+
+% ============================================================================
+% SLIDE 3: PROBLEM STATEMENT
+% ============================================================================
+\begin{frame}{1. Problem Statement}
+  \vspace{0.2cm}
+  \begin{itemize}
+    \setlength\itemsep{12pt}
+    \item \textbf{Input:} Two overlapping RGB photos of the same scene (30--50\% overlap, camera rotated in place).
+    \item \textbf{Output:} One wide, seamless stitched panorama image.
+    \item \textbf{Challenge:} At 4K ($3840 \times 2160$), single-threaded CPU stitching takes \textbf{1.96 seconds} per pair.
+    \item \textbf{Goal:} Accelerate the full 6-stage pipeline incrementally on CUDA (\textbf{V0 $\to$ V4}) while keeping identical accuracy.
+  \end{itemize}
+\end{frame}
+
+% ============================================================================
+% SLIDE 4: DATASET & HARDWARE
+% ============================================================================
+\begin{frame}{1. Custom Dataset \& Hardware Testbed}
+  \centering
+  \small
+  \begin{tabular}{@{} l c @{}}
+    \toprule
+    \textbf{Scene} & \textbf{Resolutions} \\
+    \midrule
+    \texttt{site1\_outdoor} & 720p, 1080p, 4K \\
+    \texttt{site2\_building} & 720p \\
+    \texttt{site3\_indoor} & 720p \\
+    \texttt{challenging} & 720p \\
+    \bottomrule
+  \end{tabular}
+  \vspace{0.5cm}
+
+  \begin{block}{Benchmark Setup}
+    \small
+    \begin{itemize}
+      \item \textbf{GPU:} NVIDIA GeForce GTX 1650 Ti (16 SMs, \texttt{sm\_75}, 4 GB VRAM, 3 Copy Engines)
+      \item \textbf{Timing:} 1 warm-up + \textbf{5 timed runs} (\texttt{cudaEvent} on GPU, \texttt{std::chrono} on CPU; disk I/O excluded)
+    \end{itemize}
+  \end{block}
+\end{frame}
+
+% ============================================================================
+% SLIDE 5: PIPELINE DIAGRAM
+% ============================================================================
+\begin{frame}{1. Six-Stage Stitching Pipeline}
+  \vspace{0.4cm}
+  \centering
+  \resizebox{0.98\textwidth}{!}{%
+  \begin{tikzpicture}[
+    node distance=0.45cm and 0.55cm,
+    box/.style={rectangle, rounded corners=4pt, draw=accentblue, fill=softblue, thick, minimum width=2.5cm, minimum height=1.1cm, align=center, font=\small\bfseries},
+    io/.style={rectangle, rounded corners=4pt, draw=navyblue, fill=navyblue!12, thick, minimum width=1.9cm, minimum height=1.0cm, align=center, font=\small\bfseries},
+    arr/.style={-{Stealth[length=2.4mm]}, thick, color=navyblue}
+  ]
+    \node[io] (in) {Left \& Right\\RGB Images};
+    \node[box, right=of in] (s1) {Stage 1\\Preprocess};
+    \node[box, right=of s1] (s2) {Stage 2\\Keypoints};
+    \node[box, right=of s2] (s3) {Stage 3\\Describe};
+    \node[box, right=of s3] (s4) {Stage 4\\Match};
+    \node[box, right=of s4] (s5) {Stage 5\\RANSAC};
+    \node[box, right=of s5] (s6) {Stage 6\\Warp \& Blend};
+    \draw[arr] (in) -- (s1);
+    \draw[arr] (s1) -- (s2);
+    \draw[arr] (s2) -- (s3);
+    \draw[arr] (s3) -- (s4);
+    \draw[arr] (s4) -- (s5);
+    \draw[arr] (s5) -- (s6);
+  \end{tikzpicture}%
+  }
+  \vspace{0.6cm}
+  \begin{itemize}
+    \setlength\itemsep{8pt}
+    \item \textbf{Stages 1--3} run independently on the Left and Right images $\implies$ great fit for \textbf{CUDA streams}.
+    \item \textbf{Stages 4--6} combine both images to estimate the $3\times 3$ homography $H$ and render the panorama.
+  \end{itemize}
+\end{frame}
+
+% ============================================================================
+% SLIDE 6: CHOSEN METHODS
+% ============================================================================
+\begin{frame}{1. Chosen Methods \& Parameters}
+  \centering
+  \footnotesize
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabularx}{\textwidth}{@{} l l l X @{}}
+    \toprule
+    \textbf{Stage} & \textbf{Method} & \textbf{Parameters} & \textbf{Why Good for GPU} \\
+    \midrule
+    1. Preprocess & Grayscale + $5\times 5$ Blur & Width $= 5$ & Regular stencil; fits shared halo tile \\
+    2. Keypoints & FAST-9 + NMS + Top-$K$ & $t=20$, $K=2000$ & 1 thread/pixel; 4-pt early exit \\
+    3. Description & Rotated BRIEF & 256-bit, $31\times 31$ & Compact 32 B (8 \texttt{uint32\_t} regs) \\
+    4. Matching & Hamming + Ratio Test & Ratio $< 0.75$ & Hardware \texttt{\_\_popc} bit-count \\
+    5. Homography & RANSAC + 4-pt DLT & 2000 trials, $\le 3$ px & 2000 parallel trials (\texttt{cuRAND}) \\
+    6. Warp/Blend & Inverse Warp + Feather & Linear $\alpha \in [0,1]$ & Pure gather; zero write conflicts \\
+    \bottomrule
+  \end{tabularx}
+\end{frame}
+
+% ============================================================================
+% SLIDE 7: V0 SEQUENTIAL BASELINE (2 FIGURES: TIME & %)
+% ============================================================================
+\begin{frame}{1. V0 Sequential CPU Baseline (4K = 1959.7 ms)}
+  \begin{columns}[T, totalwidth=\textwidth]
+    \begin{column}{0.49\textwidth}
+      \centering
+      \begin{tikzpicture}
+        \begin{axis}[
+          xbar,
+          width=0.92\textwidth,
+          height=5.3cm,
+          xmin=0, xmax=960,
+          title={\footnotesize\textbf{Stage Runtime (ms)}},
+          symbolic y coords={Stage 5, Stage 3, Stage 4, Stage 6, Stage 1, Stage 2},
+          ytick=data,
+          bar width=11pt,
+          xmajorgrids=true,
+          grid style=dashed,
+          nodes near coords={\pgfmathprintnumber[fixed,precision=1]{\pgfplotspointmeta}},
+          nodes near coords style={font=\scriptsize, anchor=west},
+          tick label style={font=\scriptsize}
+        ]
+          \addplot[fill=accentblue!80, draw=navyblue] coordinates {
+            (2.3,Stage 5) (14.5,Stage 3) (69.5,Stage 4)
+            (476.1,Stage 6) (652.6,Stage 1) (744.7,Stage 2)
+          };
+        \end{axis}
+      \end{tikzpicture}
+    \end{column}
+    \begin{column}{0.49\textwidth}
+      \centering
+      \begin{tikzpicture}
+        \begin{axis}[
+          xbar,
+          width=0.92\textwidth,
+          height=5.3cm,
+          xmin=0, xmax=50,
+          title={\footnotesize\textbf{Percentage Share (\%)}},
+          symbolic y coords={Stage 5, Stage 3, Stage 4, Stage 6, Stage 1, Stage 2},
+          ytick=data,
+          bar width=11pt,
+          xmajorgrids=true,
+          grid style=dashed,
+          nodes near coords={\pgfmathprintnumber[fixed,precision=1]{\pgfplotspointmeta}\%},
+          nodes near coords style={font=\scriptsize, anchor=west},
+          tick label style={font=\scriptsize}
+        ]
+          \addplot[fill=tealgreen!80, draw=tealgreen!90!black] coordinates {
+            (0.1,Stage 5) (0.7,Stage 3) (3.6,Stage 4)
+            (24.3,Stage 6) (33.3,Stage 1) (38.0,Stage 2)
+          };
+        \end{axis}
+      \end{tikzpicture}
+    \end{column}
+  \end{columns}
+  \centering\footnotesize\textbf{Takeaway:} Stages 1, 2, and 6 consume \textbf{95.6\%} of CPU time (720p: 268.7 ms | 1080p: 545.9 ms | 4K: 1959.7 ms).
+\end{frame}
+
+% ============================================================================
+% LIVE CLI DEMO OUTPUT: V0 (4K)
+% ============================================================================
+\begin{frame}{1. V0 Sequential CPU: Live CLI Output (4K)}
+  \centering
+  \fcolorbox{gray!50}{white}{\includegraphics[width=0.97\textwidth, height=6.5cm, keepaspectratio]{img/cli_v0_4k.png}}\\[4pt]
+  {\footnotesize\texttt{./stitch data/site1\_outdoor/4k/left.jpg right.jpg ... --version 0 --runs 5} \quad (\textbf{1943.3 ms})}
+\end{frame}
+
+% ============================================================================
+% SLIDE 8: V1 BASIC CUDA MAPPING
+% ============================================================================
+\begin{frame}{2. V1 Basic CUDA: Thread \& Block Mapping}
+  \centering
+  \footnotesize
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabularx}{\textwidth}{@{} l l c c X @{}}
+    \toprule
+    \textbf{Stage} & \textbf{CUDA Kernel(s)} & \textbf{Block} & \textbf{Grid} & \textbf{Work per Thread} \\
+    \midrule
+    1. Preprocess & \texttt{rgbToGray}, \texttt{boxBlur} & $(16,16)$ & 2D image & 1 pixel gray / $5\times 5$ blur \\
+    2. Keypoints & \texttt{fastCorner}, \texttt{nms}, \texttt{sort}, \texttt{orient} & $(16,16)$ / $256$ & 2D / $\lceil K/256\rceil$ & FAST-9 (4-pt pre-test) \& NMS \\
+    3. Description & \texttt{getDescriptorKernel} & $256$ & $\lceil K/256\rceil$ & 1 KP (256 rotated bit tests) \\
+    4. Matching & \texttt{matchKernel} & $256$ & $\lceil K_L/256\rceil$ & 1 left KP vs right (\texttt{\_\_popc}) \\
+    5. Homography & \texttt{ransacKernel}, \texttt{selectBest} & $256$ & $8$, $1$ & 1 trial (\texttt{cuRAND} + DLT) \\
+    6. Warp/Blend & \texttt{warpBlend} (\texttt{\_\_constant\_\_}) & $(16,16)$ & 2D output & 1 output pixel warp + feather \\
+    \bottomrule
+  \end{tabularx}
+\end{frame}
+
+% ============================================================================
+% V1 PER-STAGE BREAKDOWN (2 FIGURES: TIME & %)
+% ============================================================================
+\begin{frame}{2. V1 Basic CUDA: 4K Stage Breakdown (Total = 38.49 ms)}
+  \begin{columns}[T, totalwidth=\textwidth]
+    \begin{column}{0.49\textwidth}
+      \centering
+      \begin{tikzpicture}
+        \begin{axis}[
+          xbar,
+          width=0.92\textwidth,
+          height=5.4cm,
+          xmin=0, xmax=35,
+          title={\footnotesize\textbf{Stage Runtime (ms)}},
+          symbolic y coords={Stage 4, Stage 5, Stage 3, Stage 2, Stage 6, Stage 1, Transfer},
+          ytick=data,
+          bar width=10pt,
+          xmajorgrids=true,
+          grid style=dashed,
+          nodes near coords={\pgfmathprintnumber[fixed,precision=2]{\pgfplotspointmeta}},
+          nodes near coords style={font=\scriptsize, anchor=west},
+          tick label style={font=\scriptsize}
+        ]
+          \addplot[fill=accentblue!80, draw=navyblue] coordinates {
+            (0.33,Stage 4) (0.52,Stage 5) (0.56,Stage 3)
+            (2.41,Stage 2) (2.54,Stage 6) (5.44,Stage 1) (26.69,Transfer)
+          };
+        \end{axis}
+      \end{tikzpicture}
+    \end{column}
+    \begin{column}{0.49\textwidth}
+      \centering
+      \begin{tikzpicture}
+        \begin{axis}[
+          xbar,
+          width=0.92\textwidth,
+          height=5.4cm,
+          xmin=0, xmax=85,
+          title={\footnotesize\textbf{Percentage Share (\%)}},
+          symbolic y coords={Stage 4, Stage 5, Stage 3, Stage 2, Stage 6, Stage 1, Transfer},
+          ytick=data,
+          bar width=10pt,
+          xmajorgrids=true,
+          grid style=dashed,
+          nodes near coords={\pgfmathprintnumber[fixed,precision=1]{\pgfplotspointmeta}\%},
+          nodes near coords style={font=\scriptsize, anchor=west},
+          tick label style={font=\scriptsize}
+        ]
+          \addplot[fill=warmorange!80, draw=warmorange!90!black] coordinates {
+            (0.9,Stage 4) (1.4,Stage 5) (1.5,Stage 3)
+            (6.3,Stage 2) (6.6,Stage 6) (14.1,Stage 1) (69.4,Transfer)
+          };
+        \end{axis}
+      \end{tikzpicture}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================================
+% LIVE CLI DEMO OUTPUT: V1 (4K)
+% ============================================================================
+\begin{frame}{2. V1 Basic CUDA: Live CLI Output (4K)}
+  \centering
+  \fcolorbox{gray!50}{white}{\includegraphics[width=0.97\textwidth, height=6.5cm, keepaspectratio]{img/cli_v1_4k.png}}\\[4pt]
+  {\footnotesize\texttt{./stitch data/site1\_outdoor/4k/left.jpg right.jpg ... --version 1 --runs 5} \quad (\textbf{46.6 ms})}
+\end{frame}
+
+% ============================================================================
+% SLIDE 9: V1 RESULTS & BOTTLENECKS
+% ============================================================================
+\begin{frame}{2. V1 Basic CUDA: Speedup \& Remaining Bottlenecks}
+  \begin{columns}[T, totalwidth=\textwidth]
+    \begin{column}{0.48\textwidth}
+      \begin{exampleblock}{V1 Speedup vs V0}
+        \vspace{0.1cm}
+        \begin{itemize}
+          \setlength\itemsep{8pt}
+          \item \textbf{720p:} 268.7 $\to$ \textbf{7.85 ms} (\textbf{34.2$\times$})
+          \item \textbf{1080p:} 545.9 $\to$ \textbf{12.75 ms} (\textbf{42.8$\times$})
+          \item \textbf{4K:} 1959.7 $\to$ \textbf{38.49 ms} (\textbf{50.9$\times$})
+        \end{itemize}
+      \end{exampleblock}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{alertblock}{Bottlenecks Exposed by Profiling}
+        \vspace{0.1cm}
+        \begin{itemize}
+          \setlength\itemsep{8pt}
+          \item \textbf{Compute:} Stage 1 takes \textbf{46.1\%} of all GPU kernel time (5.44 ms).
+          \item \textbf{Transfers:} Pageable H2D/D2H copies take \textbf{69.4\%} of total 4K runtime.
+        \end{itemize}
+      \end{alertblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================================
+% SLIDE 11: V2 IDEA
+% ============================================================================
+\begin{frame}{3. V2 Idea: Stage 1 Kernel Fusion \& Shared Memory}
+  \vspace{0.15cm}
+  \textbf{Bottleneck:} V1 Stage 1 launches two kernels, writing/reading a full 4K temporary grayscale image in VRAM and issuing 25 global reads per pixel.
+  \vspace{0.3cm}
+  \begin{block}{V2 Optimization (\texttt{src/v2/preprocessing.cu})}
+    \begin{itemize}
+      \setlength\itemsep{8pt}
+      \item \textbf{Kernel Fusion:} Merge \texttt{rgbToGray} + \texttt{boxBlur} into one \texttt{v2::preprocessKernel} (eliminates \texttt{d\_gray\_tmp}).
+      \item \textbf{Shared Halo Tile:} $(16,16)$ block loads a $20\times 20$ patch into \texttt{\_\_shared\_\_ uint8\_t s\_gray[22][22]}.
+      \item \textbf{Constant Weights:} Store blur weights in \texttt{\_\_constant\_\_ float c\_blur\_kernel[49]}.
+    \end{itemize}
+  \end{block}
+\end{frame}
+
+% ============================================================================
+% V2 PER-STAGE BREAKDOWN (2 FIGURES: TIME & %)
+% ============================================================================
+\begin{frame}{3. V2 Kernel Optimization: 4K Stage Breakdown (Total = 34.89 ms)}
+  \begin{columns}[T, totalwidth=\textwidth]
+    \begin{column}{0.49\textwidth}
+      \centering
+      \begin{tikzpicture}
+        \begin{axis}[
+          xbar,
+          width=0.92\textwidth,
+          height=5.4cm,
+          xmin=0, xmax=35,
+          title={\footnotesize\textbf{Stage Runtime (ms)}},
+          symbolic y coords={Stage 4, Stage 5, Stage 3, Stage 6, Stage 2, Stage 1, Transfer},
+          ytick=data,
+          bar width=10pt,
+          xmajorgrids=true,
+          grid style=dashed,
+          nodes near coords={\pgfmathprintnumber[fixed,precision=2]{\pgfplotspointmeta}},
+          nodes near coords style={font=\scriptsize, anchor=west},
+          tick label style={font=\scriptsize}
+        ]
+          \addplot[fill=accentblue!80, draw=navyblue] coordinates {
+            (0.30,Stage 4) (0.45,Stage 5) (0.55,Stage 3)
+            (2.06,Stage 6) (2.32,Stage 2) (2.78,Stage 1) (26.44,Transfer)
+          };
+        \end{axis}
+      \end{tikzpicture}
+    \end{column}
+    \begin{column}{0.49\textwidth}
+      \centering
+      \begin{tikzpicture}
+        \begin{axis}[
+          xbar,
+          width=0.92\textwidth,
+          height=5.4cm,
+          xmin=0, xmax=92,
+          title={\footnotesize\textbf{Percentage Share (\%)}},
+          symbolic y coords={Stage 4, Stage 5, Stage 3, Stage 6, Stage 2, Stage 1, Transfer},
+          ytick=data,
+          bar width=10pt,
+          xmajorgrids=true,
+          grid style=dashed,
+          nodes near coords={\pgfmathprintnumber[fixed,precision=1]{\pgfplotspointmeta}\%},
+          nodes near coords style={font=\scriptsize, anchor=west},
+          tick label style={font=\scriptsize}
+        ]
+          \addplot[fill=warmorange!80, draw=warmorange!90!black] coordinates {
+            (0.9,Stage 4) (1.3,Stage 5) (1.6,Stage 3)
+            (5.9,Stage 6) (6.6,Stage 2) (8.0,Stage 1) (75.8,Transfer)
+          };
+        \end{axis}
+      \end{tikzpicture}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================================
+% LIVE CLI DEMO OUTPUT: V2 (4K)
+% ============================================================================
+\begin{frame}{3. V2 Kernel Optimization: Live CLI Output (4K)}
+  \centering
+  \fcolorbox{gray!50}{white}{\includegraphics[width=0.97\textwidth, height=6.5cm, keepaspectratio]{img/cli_v2_4k.png}}\\[4pt]
+  {\footnotesize\texttt{./stitch data/site1\_outdoor/4k/left.jpg right.jpg ... --version 2 --runs 5} \quad (\textbf{44.9 ms})}
+\end{frame}
+
+% ============================================================================
+% SLIDE 12: V2 RESULTS & STAGE 2 FINDING
+% ============================================================================
+\begin{frame}{3. V2 Results \& Honest Stage 2 Finding}
+  \begin{columns}[T, totalwidth=\textwidth]
+    \begin{column}{0.48\textwidth}
+      \begin{exampleblock}{Stage 1 Measured Speedup (4K)}
+        \vspace{0.1cm}
+        \begin{itemize}
+          \setlength\itemsep{8pt}
+          \item CLI Stage 1: 5.44 $\to$ \textbf{2.78 ms} (\textbf{1.96$\times$})
+          \item Kernel Total: 11.80 $\to$ \textbf{8.46 ms} (\textbf{1.40$\times$})
+          \item Total 4K: 38.49 $\to$ \textbf{34.89 ms} (\textbf{1.10$\times$})
+        \end{itemize}
+      \end{exampleblock}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{alertblock}{Stage 2 Finding (FAST-9)}
+        \vspace{0.1cm}
+        \begin{itemize}
+          \setlength\itemsep{8pt}
+          \item Shared-memory tiling for \texttt{fastCornerKernel} was \textbf{slower} (L1 cache + barrier stalls).
+          \item Removed it and added a \textbf{4-point compass pre-test} instead (\textbf{1.8$\times$ faster} FAST-9!).
+        \end{itemize}
+      \end{alertblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================================
+% SLIDE 13: V3 IDEA (PINNED MEMORY)
+% ============================================================================
+\begin{frame}{3. V3 Idea: Direct Pinned Host Memory}
+  \textbf{Bottleneck:} Pageable \texttt{cudaMemcpy} now consumes \textbf{72--85\%} of 4K runtime due to an extra hidden CPU copy before PCIe DMA.
+  \vspace{0.45cm}
+  \centering
+  \resizebox{0.96\textwidth}{!}{%
+  \begin{tikzpicture}[
+    mem/.style={rectangle, rounded corners=4pt, draw=navyblue, fill=softblue, thick, minimum width=3.3cm, minimum height=1.0cm, align=center, font=\footnotesize},
+    stage/.style={rectangle, rounded corners=4pt, draw=warmorange, fill=warmorange!12, thick, minimum width=3.4cm, minimum height=1.0cm, align=center, font=\footnotesize},
+    pinned/.style={rectangle, rounded corners=4pt, draw=tealgreen, fill=tealgreen!12, thick, minimum width=3.3cm, minimum height=1.0cm, align=center, font=\footnotesize},
+    gpu/.style={rectangle, rounded corners=4pt, draw=accentblue, fill=accentblue!16, thick, minimum width=2.6cm, minimum height=1.0cm, align=center, font=\footnotesize\bfseries},
+    arr/.style={-{Stealth[length=2.4mm]}, thick}
+  ]
+    \node[font=\small\bfseries, color=warmorange, anchor=east] (t1) at (-0.2, 0) {V2 (Pageable):};
+    \node[mem, right=0.2cm of t1] (v2h) {\textbf{Pageable RAM}\\(\texttt{new uint8\_t[]})};
+    \node[stage, right=1.8cm of v2h] (v2s) {\textbf{Hidden Driver Buffer}\\(Extra CPU Copy)};
+    \node[gpu, right=1.8cm of v2s] (v2g) {GPU VRAM};
+    \draw[arr, color=warmorange] (v2h) -- node[above, font=\scriptsize\bfseries] {1. CPU Copy} (v2s);
+    \draw[arr, color=navyblue] (v2s) -- node[above, font=\scriptsize\bfseries] {2. PCIe DMA} (v2g);
+
+    \node[font=\small\bfseries, color=tealgreen, anchor=east] (t2) at (-0.2, -1.8) {V3 (Pinned):};
+    \node[pinned, right=0.2cm of t2] (v3h) {\textbf{Pinned RAM}\\(\texttt{cudaMallocHost})};
+    \node[gpu] (v3g) at (v2g |- v3h) {GPU VRAM};
+    \draw[arr, color=tealgreen, line width=1.4pt] (v3h) -- node[above, font=\footnotesize\bfseries, color=tealgreen] {Direct PCIe DMA (Zero Extra Copy)} (v3g);
+  \end{tikzpicture}%
+  }
+\end{frame}
+
+% ============================================================================
+% V3 PER-STAGE BREAKDOWN (2 FIGURES: TIME & %)
+% ============================================================================
+\begin{frame}{3. V3 Pinned Memory: 4K Stage Breakdown (Total = 19.47 ms)}
+  \begin{columns}[T, totalwidth=\textwidth]
+    \begin{column}{0.49\textwidth}
+      \centering
+      \begin{tikzpicture}
+        \begin{axis}[
+          xbar,
+          width=0.92\textwidth,
+          height=5.4cm,
+          xmin=0, xmax=13,
+          title={\footnotesize\textbf{Stage Runtime (ms)}},
+          symbolic y coords={Stage 4, Stage 5, Stage 3, Stage 6, Stage 2, Stage 1, Transfer},
+          ytick=data,
+          bar width=10pt,
+          xmajorgrids=true,
+          grid style=dashed,
+          nodes near coords={\pgfmathprintnumber[fixed,precision=2]{\pgfplotspointmeta}},
+          nodes near coords style={font=\scriptsize, anchor=west},
+          tick label style={font=\scriptsize}
+        ]
+          \addplot[fill=accentblue!80, draw=navyblue] coordinates {
+            (0.35,Stage 4) (0.49,Stage 5) (0.56,Stage 3)
+            (2.31,Stage 6) (2.55,Stage 2) (3.39,Stage 1) (9.83,Transfer)
+          };
+        \end{axis}
+      \end{tikzpicture}
+    \end{column}
+    \begin{column}{0.49\textwidth}
+      \centering
+      \begin{tikzpicture}
+        \begin{axis}[
+          xbar,
+          width=0.92\textwidth,
+          height=5.4cm,
+          xmin=0, xmax=65,
+          title={\footnotesize\textbf{Percentage Share (\%)}},
+          symbolic y coords={Stage 4, Stage 5, Stage 3, Stage 6, Stage 2, Stage 1, Transfer},
+          ytick=data,
+          bar width=10pt,
+          xmajorgrids=true,
+          grid style=dashed,
+          nodes near coords={\pgfmathprintnumber[fixed,precision=1]{\pgfplotspointmeta}\%},
+          nodes near coords style={font=\scriptsize, anchor=west},
+          tick label style={font=\scriptsize}
+        ]
+          \addplot[fill=tealgreen!80, draw=tealgreen!90!black] coordinates {
+            (1.8,Stage 4) (2.5,Stage 5) (2.9,Stage 3)
+            (11.9,Stage 6) (13.1,Stage 2) (17.4,Stage 1) (50.5,Transfer)
+          };
+        \end{axis}
+      \end{tikzpicture}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================================
+% LIVE CLI DEMO OUTPUT: V3 (4K)
+% ============================================================================
+\begin{frame}{3. V3 Pinned Memory: Live CLI Output (4K)}
+  \centering
+  \fcolorbox{gray!50}{white}{\includegraphics[width=0.97\textwidth, height=6.5cm, keepaspectratio]{img/cli_v3_4k.png}}\\[4pt]
+  {\footnotesize\texttt{./stitch data/site1\_outdoor/4k/left.jpg right.jpg ... --version 3 --runs 5} \quad (\textbf{21.0 ms})}
+\end{frame}
+
+% ============================================================================
+% SLIDE 14: V3 RESULTS
+% ============================================================================
+\begin{frame}{3. V3 Implementation \& Results (4K)}
+  \begin{columns}[T, totalwidth=\textwidth]
+    \begin{column}{0.48\textwidth}
+      \begin{block}{Implementation (\texttt{src/v3/})}
+        \vspace{0.1cm}
+        \begin{itemize}
+          \setlength\itemsep{8pt}
+          \item Allocate \texttt{Image} buffers with \texttt{cudaMallocHost}
+          \item Decode JPEGs directly into pinned input RAM
+          \item Pre-allocate pinned output panorama before H2D
+        \end{itemize}
+      \end{block}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{exampleblock}{Measured Gain (V2 $\to$ V3)}
+        \vspace{0.1cm}
+        \begin{itemize}
+          \setlength\itemsep{8pt}
+          \item Transfer: 26.44 $\to$ \textbf{9.83 ms} (\textbf{2.69$\times$})
+          \item 4K Total: 34.89 $\to$ \textbf{19.47 ms} (\textbf{1.79$\times$})
+          \item Cumulative speedup vs V0: \textbf{100.6$\times$}
+        \end{itemize}
+      \end{exampleblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================================
+% SLIDE 15: V4 IDEA (MULTI-STREAM)
+% ============================================================================
+\begin{frame}{3. V4 Idea: 4-Stream Copy $\parallel$ Compute Overlap}
+  \centering
+  \resizebox{0.92\textwidth}{!}{%
+  \begin{tikzpicture}[
+    h2d/.style={rectangle, rounded corners=2pt, draw=tealgreen!90!black, fill=tealgreen!25, minimum height=0.62cm, font=\scriptsize\bfseries, align=center},
+    kern/.style={rectangle, rounded corners=2pt, draw=navyblue, fill=accentblue!25, minimum height=0.62cm, font=\scriptsize\bfseries, align=center},
+    d2h/.style={rectangle, rounded corners=2pt, draw=purple!80!black, fill=purple!20, minimum height=0.62cm, font=\scriptsize\bfseries, align=center},
+    lbl/.style={font=\footnotesize\bfseries, anchor=east}
+  ]
+    % Phase 1
+    \node[font=\footnotesize\bfseries, color=navyblue, anchor=west] at (0, 1.55) {Phase 1: Dual-Stream Left/Right Overlap};
+    \node[lbl] at (1.5, 0.9) {Stream 0 (L):};
+    \node[h2d, minimum width=2.2cm, anchor=west] (lh2d) at (1.65, 0.9) {H2D Left};
+    \node[kern, minimum width=2.6cm, anchor=west] (ls1) at (3.92, 0.9) {S1 Preprocess L};
+    \node[kern, minimum width=2.8cm, anchor=west] (ls2) at (6.59, 0.9) {S2 FAST/NMS L};
+
+    \node[lbl] at (1.5, 0.1) {Stream 1 (R):};
+    \node[h2d, minimum width=2.55cm, anchor=west] (rh2d) at (3.92, 0.1) {H2D Right};
+    \node[kern, minimum width=2.6cm, anchor=west] (rs1) at (6.59, 0.1) {S1 Preprocess R};
+    \node[kern, minimum width=2.6cm, anchor=west] (rs2) at (9.26, 0.1) {S2 FAST/NMS R};
+
+    % Phase 3
+    \node[font=\footnotesize\bfseries, color=navyblue, anchor=west] at (0, -0.85) {Phase 3: 4-Stream Chunked Stage 6 + Async D2H Overlap};
+    \node[lbl] at (1.5, -1.5) {Stream 0:};
+    \node[kern, minimum width=1.6cm, anchor=west] at (1.65, -1.5) {Warp S0};
+    \node[d2h, minimum width=2.3cm, anchor=west] at (3.32, -1.5) {D2H Strip 0};
+
+    \node[lbl] at (1.5, -2.25) {Stream 1:};
+    \node[kern, minimum width=1.6cm, anchor=west] at (3.32, -2.25) {Warp S1};
+    \node[d2h, minimum width=2.3cm, anchor=west] at (5.70, -2.25) {D2H Strip 1};
+
+    \node[lbl] at (1.5, -3.0) {Stream 2:};
+    \node[kern, minimum width=1.6cm, anchor=west] at (4.99, -3.0) {Warp S2};
+    \node[d2h, minimum width=2.3cm, anchor=west] at (8.08, -3.0) {D2H Strip 2};
+
+    \node[lbl] at (1.5, -3.75) {Stream 3:};
+    \node[kern, minimum width=1.6cm, anchor=west] at (6.66, -3.75) {Warp S3};
+    \node[d2h, minimum width=2.3cm, anchor=west] at (10.46, -3.75) {D2H Strip 3};
+  \end{tikzpicture}%
+  }
+\end{frame}
+
+% ============================================================================
+% SLIDE 16: V4 PROFILING (NSYS TIMELINES)
+% ============================================================================
+\begin{frame}{3. V4 Verification: \texttt{nsys} Timeline Comparison (4K)}
+  \centering
+  \small\textbf{V3 (Serial Stream 0 --- Zero Copy/Compute Overlap):}\\[3pt]
+  \fcolorbox{gray!50}{white}{\includegraphics[width=0.95\textwidth, height=2.35cm, keepaspectratio]{img/nsys_v3_4k.png}}\\[10pt]
+  \small\textbf{V4 (4 CUDA Streams --- Phase 1 \& Phase 3 Overlap):}\\[3pt]
+  \fcolorbox{gray!50}{white}{\includegraphics[width=0.95\textwidth, height=2.35cm, keepaspectratio]{img/nsys_v4_4k.png}}
+\end{frame}
+
+% ============================================================================
+% V4 PER-STAGE BREAKDOWN (2 FIGURES: TIME & %)
+% ============================================================================
+\begin{frame}{3. V4 Multi-Stream: 4K Stage Breakdown (Total = 15.82 ms)}
+  \begin{columns}[T, totalwidth=\textwidth]
+    \begin{column}{0.49\textwidth}
+      \centering
+      \begin{tikzpicture}
+        \begin{axis}[
+          xbar,
+          width=0.92\textwidth,
+          height=5.4cm,
+          xmin=0, xmax=8.5,
+          title={\footnotesize\textbf{Stage Runtime (ms)}},
+          symbolic y coords={Stage 4, Stage 5, Stage 3, Stage 1, Stage 6, Stage 2, Transfer},
+          ytick=data,
+          bar width=10pt,
+          xmajorgrids=true,
+          grid style=dashed,
+          nodes near coords={\pgfmathprintnumber[fixed,precision=2]{\pgfplotspointmeta}},
+          nodes near coords style={font=\scriptsize, anchor=west},
+          tick label style={font=\scriptsize}
+        ]
+          \addplot[fill=accentblue!80, draw=navyblue] coordinates {
+            (0.31,Stage 4) (0.43,Stage 5) (0.55,Stage 3)
+            (1.49,Stage 1) (2.00,Stage 6) (4.63,Stage 2) (6.42,Transfer)
+          };
+        \end{axis}
+      \end{tikzpicture}
+    \end{column}
+    \begin{column}{0.49\textwidth}
+      \centering
+      \begin{tikzpicture}
+        \begin{axis}[
+          xbar,
+          width=0.92\textwidth,
+          height=5.4cm,
+          xmin=0, xmax=52,
+          title={\footnotesize\textbf{Percentage Share (\%)}},
+          symbolic y coords={Stage 4, Stage 5, Stage 3, Stage 1, Stage 6, Stage 2, Transfer},
+          ytick=data,
+          bar width=10pt,
+          xmajorgrids=true,
+          grid style=dashed,
+          nodes near coords={\pgfmathprintnumber[fixed,precision=1]{\pgfplotspointmeta}\%},
+          nodes near coords style={font=\scriptsize, anchor=west},
+          tick label style={font=\scriptsize}
+        ]
+          \addplot[fill=tealgreen!80, draw=tealgreen!90!black] coordinates {
+            (2.0,Stage 4) (2.7,Stage 5) (3.5,Stage 3)
+            (9.4,Stage 1) (12.6,Stage 6) (29.3,Stage 2) (40.6,Transfer)
+          };
+        \end{axis}
+      \end{tikzpicture}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================================
+% LIVE CLI DEMO OUTPUT: V4 (4K)
+% ============================================================================
+\begin{frame}{3. V4 Multi-Stream: Live CLI Output (4K)}
+  \centering
+  \fcolorbox{gray!50}{white}{\includegraphics[width=0.97\textwidth, height=6.5cm, keepaspectratio]{img/cli_v4_4k.png}}\\[4pt]
+  {\footnotesize\texttt{./stitch data/site1\_outdoor/4k/left.jpg right.jpg ... --version 4 --runs 5} \quad (\textbf{16.8 ms})}
+\end{frame}
+
+% ============================================================================
+% SLIDE 17: 4K PROGRESSION (V0 -> V4)
+% ============================================================================
+\begin{frame}{4. Incremental Speedup at 4K (V0 \texorpdfstring{$\to$}{->} V4)}
+  \begin{columns}[c, totalwidth=\textwidth]
+    \begin{column}{0.54\textwidth}
+      \footnotesize
+      \setlength{\tabcolsep}{3.5pt}
+      \begin{tabular}{@{} l l r c c @{}}
+        \toprule
+        \textbf{Ver.} & \textbf{Optimization} & \textbf{4K (ms)} & \textbf{Prev} & \textbf{vs V0} \\
+        \midrule
+        V0 & CPU baseline & 1959.67 & --- & 1.0$\times$ \\
+        V1 & Basic CUDA & 38.49 & 50.9$\times$ & 50.9$\times$ \\
+        V2 & Stage 1 fused/shared & 34.89 & 1.10$\times$ & 56.2$\times$ \\
+        V3 & Pinned memory & 19.47 & 1.79$\times$ & 100.6$\times$ \\
+        \textbf{V4} & \textbf{4-stream overlap} & \textbf{15.82} & \textbf{1.23$\times$} & \textbf{123.9$\times$} \\
+        \bottomrule
+      \end{tabular}
+      \vspace{0.35cm}
+
+      {\footnotesize\textit{Single-session benchmark on GTX 1650 Ti (\texttt{--runs 5}): \textbf{15.82 ms} avg (\textbf{15.29 ms} min, \textbf{>63 FPS}).}}
+    \end{column}
+    \begin{column}{0.44\textwidth}
+      \centering
+      \begin{tikzpicture}
+        \begin{axis}[
+          ybar,
+          bar width=16pt,
+          width=\textwidth,
+          height=5.2cm,
+          ymin=0, ymax=46,
+          ylabel={4K Runtime (ms)},
+          symbolic x coords={V1, V2, V3, V4},
+          xtick=data,
+          enlarge x limits=0.22,
+          ymajorgrids=true,
+          grid style=dashed,
+          nodes near coords={\pgfmathprintnumber[fixed,precision=1]{\pgfplotspointmeta}},
+          nodes near coords style={font=\footnotesize\bfseries, anchor=south},
+          tick label style={font=\footnotesize},
+          label style={font=\footnotesize}
+        ]
+          \addplot[fill=accentblue!85, draw=navyblue] coordinates {
+            (V1,38.49) (V2,34.89) (V3,19.47) (V4,15.82)
+          };
+        \end{axis}
+      \end{tikzpicture}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ============================================================================
+% SLIDE 18: FINAL V4 VS OPENCV (ALL 6 DATASETS)
+% ============================================================================
+\begin{frame}{4. Final V4 vs V0 \& OpenCV (All 6 Datasets)}
+  \centering
+  \small
+  \begin{tabular}{@{} l r r r c c @{}}
+    \toprule
+    \textbf{Dataset} & \textbf{V0 (ms)} & \textbf{OpenCV (ms)} & \textbf{V4 Avg (ms)} & \textbf{V4 vs V0} & \textbf{V4 vs OCV} \\
+    \midrule
+    \texttt{site1\_outdoor/720p} & 240.77 & 173.57 & \textbf{4.76} & 50.5$\times$ & \textbf{36.4$\times$} \\
+    \texttt{site1\_outdoor/1080p} & 494.90 & 210.44 & \textbf{6.41} & 77.3$\times$ & \textbf{32.9$\times$} \\
+    \texttt{site1\_outdoor/4k} & 1714.27 & 315.46 & \textbf{19.37} & \textbf{88.5$\times$} & \textbf{16.3$\times$} \\
+    \texttt{site2\_building/720p} & 290.77 & 179.73 & \textbf{4.71} & 61.7$\times$ & \textbf{38.2$\times$} \\
+    \texttt{site3\_indoor/720p} & 227.10 & 154.03 & \textbf{2.34} & \textbf{97.1$\times$} & \textbf{65.9$\times$} \\
+    \texttt{challenging/720p} & 274.20 & 159.90 & \textbf{3.77} & 72.7$\times$ & \textbf{42.4$\times$} \\
+    \bottomrule
+  \end{tabular}
+\end{frame}
+
+% ============================================================================
+% SLIDE 19: GALLERY (OUTDOOR & BUILDING)
+% ============================================================================
+\begin{frame}{4. Results Gallery: Outdoor \& Building Scenes}
+  \centering
+  \includegraphics[width=0.78\textwidth, height=2.6cm, keepaspectratio]{img/site1_v1.jpg}\\[-1pt]
+  {\footnotesize\textbf{Site 1: Outdoor Courtyard} --- V4: 4.76 ms | 89.3\% inliers}\\[10pt]
+  \includegraphics[width=0.78\textwidth, height=2.6cm, keepaspectratio]{img/site2_v1.jpg}\\[-1pt]
+  {\footnotesize\textbf{Site 2: Building Facade} --- V4: 4.71 ms | 80.5\% inliers}
+\end{frame}
+
+% ============================================================================
+% SLIDE 20: GALLERY (INDOOR & CHALLENGING)
+% ============================================================================
+\begin{frame}{4. Results Gallery: Indoor \& Challenging Scenes}
+  \centering
+  \includegraphics[width=0.78\textwidth, height=2.6cm, keepaspectratio]{img/site3_v1.jpg}\\[-1pt]
+  {\footnotesize\textbf{Site 3: Indoor Desk} --- V4: 2.34 ms | 94.8\% inliers}\\[10pt]
+  \includegraphics[width=0.78\textwidth, height=2.6cm, keepaspectratio]{img/challenging_v1.jpg}\\[-1pt]
+  {\footnotesize\textbf{Challenging Scene} --- V4: 3.77 ms | 50.0\% inliers}
+\end{frame}
+
+% ============================================================================
+% SLIDE 21: LESSONS LEARNED
+% ============================================================================
+\begin{frame}{4. Key Lessons Learned}
+  \vspace{0.2cm}
+  \begin{itemize}
+    \setlength\itemsep{14pt}
+    \item \textbf{Parallelizing a Sequential Program:} Converting a 6-stage CPU pipeline into CUDA kernels with clear thread/block mapping.
+    \item \textbf{Memory Optimization:} Using shared memory, constant memory, and pinned host memory (\texttt{cudaMallocHost}) to reduce memory bottlenecks.
+    \item \textbf{Program Streaming:} Overlapping memory transfers with kernel execution using CUDA streams.
+    \item \textbf{Image Processing:} Understanding end-to-end panorama stitching (filtering, FAST-9, BRIEF, RANSAC homography, warping \& blending).
+  \end{itemize}
+\end{frame}
+
+% ============================================================================
+% SLIDE 22: LIMITATIONS, NEXT STEPS & Q&A
+% ============================================================================
+\begin{frame}{4. Limitations, Next Steps \& Q\&A}
+  \begin{block}{Limitations \& Future Improvements}
+    \begin{itemize}
+      \setlength\itemsep{8pt}
+      \item \textbf{Parallax:} Single homography assumes pure camera rotation $\to$ mesh-based APAP warping.
+      \item \textbf{Exposure Differences:} Linear feathering leaves brightness jumps $\to$ multi-band pyramid blending.
+      \item \textbf{Video Throughput:} Batch multi-pair pipelining across CUDA streams.
+    \end{itemize}
+  \end{block}
+  \vspace{0.6cm}
+  \centering
+  {\Large\bfseries\color{navyblue} Thank You for Listening!}\\[6pt]
+  {\normalsize Questions \& Live Q\&A --- Team \texttt{CPU\_1Core} (Dang Vo Hong Phuc --- \texttt{23120155})}
+\end{frame}
+
+
+
+\end{document}
