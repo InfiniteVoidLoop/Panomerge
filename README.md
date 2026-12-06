@@ -4,8 +4,8 @@
 - **Course:** CSC14120 — Parallel Programming
 - **Instructors:** ThS. Pham Trong Nghia, CN. Nguyen Thanh Tinh
 - **Team:** `CPU_1Core` — **Dang Vo Hong Phuc (`23120155`)**
-- **Dataset Link:** [Google Drive Dataset Folder](https://drive.google.com/drive/folders/1fnGxgy3NGTkDSNLhgd1fzAwnSXiyukwk?usp=sharing)
-- **Presentation Video:** *(Add Unlisted YouTube Link Here)*
+- **Dataset Link:** [Google Drive Dataset Folder](https://drive.google.com/drive/folders/1RpZmPgrP6RMgJ5WX_pAjRgrfjTo7R0UM?usp=sharing)
+- **Presentation Video:** [YouTube Presentation Video](https://youtu.be/hMKOniABa5o)
 
 ---
 
