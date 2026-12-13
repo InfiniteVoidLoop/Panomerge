@@ -205,10 +205,10 @@ int keypointDetection(const uint8_t* d_gray, float* d_score_map, Keypoint* d_can
     thrust::sort(thrust::device, kp_begin, kp_begin + num_candidates, KeypointDescCompare());
 
     int num_kept = min(num_candidates, params.max_keypoints);
-    int threads_1d = 256;
-    int blocks_1d = (num_kept + threads_1d - 1) / threads_1d;
-    orientationKernel<<<blocks_1d, threads_1d>>>(d_gray, d_candidates, num_kept, width, height,
-                                                 params.patch_size);
+    int blockSize = 256;
+    int gridSize = (num_kept + blockSize - 1) / blockSize;
+    orientationKernel<<<gridSize, blockSize>>>(d_gray, d_candidates, num_kept, width, height,
+                                               params.patch_size);
     CHECK_CUDA(cudaGetLastError());
 
     return num_kept;
